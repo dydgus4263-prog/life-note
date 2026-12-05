@@ -66,6 +66,7 @@ td .sub{display:block;font-size:13px;color:var(--mute)}
 .day{font-size:13px;color:var(--mute);margin:14px 0 4px}
 .tx{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}
 .tx span{color:var(--mute);font-size:14px}
+.tx>.num{white-space:nowrap}
 .goal{display:grid;grid-template-columns:1fr auto;gap:6px 12px;padding:14px 0;border-bottom:1px solid var(--line)}
 .goal .t{font-weight:700}
 .goal .meta{font-size:13px;color:var(--mute)}
@@ -156,6 +157,74 @@ const mlabel=m=>{const[y,mm]=m.split('-');return y+'년 '+Number(mm)+'월'};
 const OUT=['식비','카페·간식','교통','주거·통신','쇼핑','생활','의료','문화·여가','경조사','기타'];
 const IN=['월급','부수입','용돈','이자·배당','기타'];
 const AREAS=['돈','건강','공부','관계','취미','기타'];
+const KW=[['쇼핑',/하이마트|전자랜드|삼성스토어|애플스토어|APPLE/i],['카페·간식',/스타벅스|커피|카페|투썸|이디야|메가엠지씨|메가커피|빽다방|컴포즈|할리스|폴바셋|베이커리|파리바게|뚜레쥬르|배스킨|설빙|던킨|공차|크리스피/i],
+ ['식비',/배달의민족|배민|요기요|쿠팡이츠|식당|김밥|맥도날드|버거|롯데리아|맘스터치|치킨|피자|이마트|홈플러스|롯데마트|하나로|GS25|지에스25|CU|씨유|세븐일레븐|이마트24|편의점|정육|떡볶이|국밥|분식|한솥|본죽|서브웨이|푸드|레스토랑|마트/i],
+ ['교통',/택시|카카오T|카카오모빌|티머니|코레일|SRT|버스|지하철|주유|칼텍스|SK에너지|S-OIL|에쓰오일|오일뱅크|주차|하이패스|쏘카|대한항공|아시아나|제주항공|진에어|티웨이/i],
+ ['주거·통신',/SKT|SK텔레콤|KT|LG유플|유플러스|통신|관리비|도시가스|한국전력|한전|수도|월세/i],
+ ['의료',/병원|의원|약국|치과|한의원|안과|피부과|정형외과|내과/i],
+ ['문화·여가',/CGV|메가박스|롯데시네마|넷플릭스|NETFLIX|유튜브|YOUTUBE|멜론|스포티파이|티빙|웨이브|왓챠|디즈니|게임|노래|PC방|피씨방|헬스|필라테스|요가|인터파크|예스24|교보|알라딘|야놀자|여기어때|에어비앤비/i],
+ ['생활',/다이소|세탁|미용|헤어|네일|철물|생활/i],
+ ['쇼핑',/쿠팡|11번가|G마켓|지마켓|옥션|무신사|29CM|지그재그|올리브영|ABC마트|유니클로|SSG|컬리|에이블리|네이버페이|카카오페이|백화점|아울렛|자라|ZARA|H&M|나이키|아디다스/i]];
+function guessCat(memo,kind){
+  if(S.catMap[memo])return S.catMap[memo];
+  if(kind==='in')return /급여|월급/.test(memo)?'월급':/이자|배당/.test(memo)?'이자·배당':'기타';
+  for(const[c,re] of KW)if(re.test(memo))return c;return '기타';
+}
+/* 결제·입금 문자 읽기: 여러 개를 한 번에 붙여 넣어도 문자 단위로 나눠 읽는다 */
+function parseSms(text,dflt){
+  const base=dflt||TODAY,yr=Number(base.slice(0,4));
+  const blocks=text.replace(/\r/g,'').split(/\n\s*\n|(?=\[(?:Web|국외)발신\])/).map(x=>x.trim()).filter(Boolean);
+  const out=[];
+  for(const b of blocks){
+    const lines=b.split('\n').map(x=>x.trim()).filter(x=>x&&!/^\[(Web|국외)발신\]$/.test(x));
+    const all=lines.join(' ').replace(/\[(Web|국외)발신\]/g,' ');
+    let amt=null,amtIdx=-1;
+    for(const m of all.matchAll(/([\d,]+)\s*원/g)){const pre=all.slice(Math.max(0,m.index-5),m.index);if(/누적|잔액|잔고|한도|총/.test(pre))continue;const v=Number(m[1].replace(/,/g,''));if(v>0){amt=v;amtIdx=m.index;break}}
+    if(amt==null)continue;
+    const kind=/입금/.test(all)&&!/승인/.test(all)?'in':'out';
+    const cancel=/취소/.test(all);
+    const dm=all.match(/(?:^|[^\d,])(\d{1,2})[\/.\-](\d{1,2})(?![\d,])/);
+    let date=base;
+    if(dm){const mo=Number(dm[1]),da=Number(dm[2]);if(mo>=1&&mo<=12&&da>=1&&da<=31){let d=yr+'-'+pad(mo)+'-'+pad(da);if(d>addDays(base,1))d=(yr-1)+'-'+pad(mo)+'-'+pad(da);date=d}}
+    const card=(all.match(/([가-힣A-Za-z]*(?:카드|뱅크|은행|페이)|KB국민|신한|삼성|현대|롯데|우리|하나|농협|NH|BC|씨티|토스)/)||[''])[0];
+    const junk=/누적|잔액|잔고|승인|일시불|할부|^\d|원$|카드|님$|\*|발신|입금|출금|체크/;
+    let memo='';
+    const tm=all.match(/\d{1,2}:\d{2}\s+(.+)/);
+    if(tm)memo=tm[1].split(/\s+(누적|잔액|잔고)/)[0].trim();
+    if(!memo||/^[\d,]+원?$/.test(memo)){memo=lines.filter(l=>!junk.test(l)&&!/[\d,]+\s*원/.test(l)&&!/\d{1,2}[\/.]\d{1,2}/.test(l)).pop()||''}
+    memo=memo.replace(/\(?(일시불|\d+개월)\)?/g,' ').replace(/[\d,]+\s*원/g,' ').replace(/(입금|출금|승인|결제|사용|체크)/g,' ').replace(/\s+/g,' ').trim();
+    if(!memo)memo=card||'카드 결제';
+    out.push({date,kind,amt,memo:memo.slice(0,30),cancel,card});
+  }
+  return out;
+}
+function addFromSms(text,src='sms',dflt){
+  let add=0,cancel=0;
+  for(const x of parseSms(text,dflt)){
+    if(x.cancel){const i=S.tx.findIndex(t=>(t.src==='sms'||t.src==='noti')&&t.amt===x.amt&&t.kind===x.kind);if(i>=0){S.tx.splice(i,1);cancel++}continue}
+    // 같은 출처면 날짜·금액·가게가 같을 때, 문자와 알림처럼 출처가 다르면 날짜·금액만 같아도 같은 결제로 본다
+    if(S.tx.some(t=>t.date===x.date&&t.amt===x.amt&&t.kind===x.kind&&(t.memo===x.memo||(t.src&&t.src!==src&&(t.src==='sms'||t.src==='noti')))))continue;
+    S.tx.push({id:uid(),date:x.date,kind:x.kind,cat:guessCat(x.memo,x.kind),amt:x.amt,memo:x.memo,src});add++;
+  }
+  return {add,cancel};
+}
+/* 안드로이드 앱(문자·알림 읽기)이 부르는 입구: 문자 여러 개를 한 번에 넘겨도 된다 */
+let booted=false;
+window.lifeNoteDrain=()=>{const N=window.LifeNoteNative;if(!N)return;let a=[];try{a=JSON.parse(N.take())}catch(e){}
+  if(!a.length)return;let add=0,cancel=0;for(const x of a){const r=addFromSms(String(x.t||''),x.s||'sms',x.d);add+=r.add;cancel+=r.cancel}
+  save();if(booted){render();if(add||cancel)toast(add?`결제 ${add}건을 가계부에 넣었어요`:`취소된 결제 ${cancel}건을 지웠어요`)}};
+window.lifeNotePerm=()=>{if(booted)render()};
+const nativeStatus=()=>{try{return JSON.parse(window.LifeNoteNative.status())}catch(e){return null}};
+window.lifeNoteSms=text=>{const r=addFromSms(String(text||''));save();if(booted){render();if(r.add||r.cancel)toast(r.add?`결제 문자에서 ${r.add}건을 가계부에 넣었어요`:`취소 문자로 ${r.cancel}건을 지웠어요`)}return r.add};
+/* 매달 자동 수입·지출 */
+function applyRecur(){
+  const now=TODAY.slice(0,7);let n=0;
+  for(const r of S.recur){r.done=r.done||[];let m=r.from;
+    while(m<=now){const[y,mm]=m.split('-').map(Number);const last=new Date(y,mm,0).getDate();const d=m+'-'+pad(Math.min(r.day,last));
+      if(d<=TODAY&&!r.done.includes(m)){S.tx.push({id:uid(),date:d,kind:r.kind,cat:r.cat,amt:r.amt,memo:r.memo||r.cat,rid:r.id});r.done.push(m);n++}
+      const nd=new Date(y,mm,1);m=nd.getFullYear()+'-'+pad(nd.getMonth()+1)}}
+  if(n)save();return n;
+}
 
 function sample(){
   const m0=TODAY.slice(0,7),d=new Date();d.setMonth(d.getMonth()-1);const m1=ymd(d).slice(0,7);
@@ -164,7 +233,7 @@ function sample(){
   [['02','식비',12000,'점심'],['04','카페·간식',5600,'커피'],['05','교통',62000,'교통카드 충전'],['08','쇼핑',48000,'겨울 니트'],['10','주거·통신',550000,'월세'],['10','주거·통신',59000,'휴대폰'],['14','식비',86000,'장보기'],['17','문화·여가',28000,'영화'],['20','경조사',100000,'친구 결혼식'],['22','의료',15000,'병원'],['27','식비',34000,'저녁 약속'],['29','생활',23000,'생필품']].forEach(([dd,c,a,mm])=>add(m1+'-'+dd,'out',c,a,mm));
   const td=Number(TODAY.slice(8));
   [['01','식비',11000,'점심'],['01','카페·간식',4800,'커피'],['02','교통',62000,'교통카드 충전'],['03','식비',72000,'장보기'],['03','쇼핑',39000,'운동화 세일'],['04','카페·간식',6500,'디저트']].filter(r=>Number(r[0])<=td).forEach(([dd,c,a,mm])=>add(m0+'-'+dd,'out',c,a,mm));
-  return {sample:true,
+  return {sample:true,recur:[{id:uid(),kind:'in',cat:'월급',amt:3200000,memo:'월급',day:25,from:m1,done:[m1]}],catMap:{},
     buys:[
       {id:uid(),code:'005930',name:'삼성전자',mkt:'KS',date:'2026-09-10',qty:10,price:265000},
       {id:uid(),code:'360750',name:'TIGER 미국S&P500',mkt:'KS',date:'2026-09-10',qty:40,price:25800},
@@ -184,8 +253,9 @@ function sample(){
     manual:{}};
 }
 let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-if(!S||!S.buys)S=sample();
-['buys','others','tx','goals'].forEach(k=>S[k]=S[k]||[]);S.manual=S.manual||{};
+const fresh=()=>({start:true,buys:[],others:[],tx:[],goals:[],recur:[],manual:{},catMap:{}});
+if(!S||!S.buys)S=fresh();
+['buys','others','tx','goals','recur'].forEach(k=>S[k]=S[k]||[]);S.manual=S.manual||{};S.catMap=S.catMap||{};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
 /* ---------- 시세 ---------- */
@@ -225,9 +295,10 @@ const othersSum=()=>S.others.reduce((s,o)=>s+Number(o.amt||0),0);
 function todayChange(){
   const h=book(TODAY);let now=0,prev=0;
   const fx=nowPrice('USDKRW')||1350,fxp=(M.latest&&M.latest.p.USDKRW?M.latest.p.USDKRW[1]:fx);
-  const yday=book(addDays(TODAY,-1));const qy={};yday.forEach(x=>qy[x.code]=x.qty);
+  // 처음 넣은 보유 주식은 어제도 가지고 있던 것으로 본다(넣은 날 수익이 하루 변화로 잡히지 않게)
+  const qy={};S.buys.filter(b=>b.date<TODAY||b.init).forEach(b=>qy[b.code]=(qy[b.code]||0)+b.qty);
   h.forEach(x=>{const p=M.latest&&M.latest.p[x.code];const cur=priceOn(x,TODAY);const pv=p?p[1]:cur;now+=x.qty*cur*(isUS(x)?fx:1);prev+=(qy[x.code]||0)*pv*(isUS(x)?fxp:1)});
-  const buysToday=S.buys.filter(b=>b.date===TODAY).reduce((s,b)=>s+b.qty*b.price*(isUS(b)?fx:1),0);
+  const buysToday=S.buys.filter(b=>b.date===TODAY&&!b.init).reduce((s,b)=>s+b.qty*b.price*(isUS(b)?fx:1),0);
   const d=now-prev-buysToday;return {d,r:prev?d/prev:0,now};
 }
 
@@ -298,7 +369,8 @@ function renderBand(){
   $('#bandChg').innerHTML=`주식 어제보다 <b>${esc(sgn(tc.d))}원 (${esc(pct(tc.r))})</b> · 수익 ${esc(sgn(st.v-st.c))}원`;
   $('#priceAt').textContent=M.latest?'시세 '+M.latest.t.slice(5,16).replace('T',' ')+' 기준':'시세 파일 없음 · 직접 입력가 사용';
   const el=$('#bandFig');
-  if(range==='30'){lineChart(el,dailySeries(30),{id:'b',ink:'#ffffff',mute:'#b7d3c9',fill:'#e6f5c8'})}
+  if(!S.buys.length){if(el._ro){el._ro.disconnect();el._ro=null}el.innerHTML='<div style="display:grid;place-items:center;height:100%;color:var(--lime);font-size:15px;text-align:center">보유 주식을 넣으면 여기에 매일의 자산 그래프가 그려져요</div>';}
+  else   if(range==='30'){lineChart(el,dailySeries(30),{id:'b',ink:'#ffffff',mute:'#b7d3c9',fill:'#e6f5c8'})}
   else{const r=monthRows();lineChart(el,r.map(x=>({v:x.v,c:x.c,l:Number(x.m.slice(5))+'월'})),{id:'b',ink:'#ffffff',mute:'#b7d3c9',fill:'#e6f5c8'})}
   $('#sampleNote').innerHTML=S.sample?`<div class="note"><span>지금 보이는 건 예시 기록이에요. 써 보고 지우면 빈 상태로 시작해요.</span><button id="clearSample">예시 지우기</button></div>`:'';
 }
@@ -311,10 +383,18 @@ function goalProg(g){
   return {p:g.done?1:0,txt:g.done?'완료':'진행 중'};
 }
 function renderHome(){
-  const m=TODAY.slice(0,7),s=monthSum(m),inv=S.buys.filter(b=>b.date.startsWith(m)&&b.qty>0).reduce((a,b)=>a+b.qty*b.price*(isUS(b)?fxOn(b.date):1),0);
+  const m=TODAY.slice(0,7),s=monthSum(m),inv=S.buys.filter(b=>b.date.startsWith(m)&&b.qty>0&&!b.init).reduce((a,b)=>a+b.qty*b.price*(isUS(b)?fxOn(b.date):1),0);
   const h=book(TODAY).map(x=>{const p=priceOn(x,TODAY),v=x.qty*p*(isUS(x)?nowPrice('USDKRW')||1350:1);return {...x,v,pl:v-x.cost}}).sort((a,b)=>b.v-a.v);
   const goals=S.goals.filter(g=>!(g.kind==='check'&&g.done)).slice(0,3);
-  $('#v-home').innerHTML=`
+  const nb=book(TODAY).length;
+  const st=S.start?`<section><div class="card" style="background:var(--soft);border:0"><h2>처음 시작하기</h2>
+    ${window.LifeNoteNative?(()=>{const st=nativeStatus()||{};return `<div class="tx" data-go="set"><div>0. 결제 자동 입력 켜기<br><span>문자·카드 앱 알림을 읽어 가계부에 저절로 넣어요</span></div><div class="num">${st.sms||st.noti?'✓':'＋'}</div></div>`})():''}
+    <div class="tx" data-add="hold"><div>1. 지금 가진 주식 넣기<br><span>수량과 평균 단가만 적으면 오늘부터 매일 기록돼요</span></div><div class="num">${nb?'✓ '+nb+'종목':'＋'}</div></div>
+    <div class="tx" data-add="other"><div>2. 통장 잔액 넣기<br><span>파킹통장, 예금처럼 주식 말고 가진 돈</span></div><div class="num">${S.others.length?'✓ '+S.others.length+'개':'＋'}</div></div>
+    <div class="tx" data-add="recur"><div>3. 월급·고정 지출 등록<br><span>월급, 월세, 통신비는 매달 알아서 들어가요</span></div><div class="num">${S.recur.length?'✓ '+S.recur.length+'개':'＋'}</div></div>
+    <div class="tx" data-add="goal"><div>4. 목표 하나 적기<br><span>예: 총자산 1억, 책 12권</span></div><div class="num">${S.goals.length?'✓ '+S.goals.length+'개':'＋'}</div></div>
+    <div class="row" style="margin-top:12px"><button class="btn sm" id="startDone">다 했어요</button><button class="btn sm ghost" id="startSample">예시로 먼저 둘러보기</button></div></div></section>`:'';
+  $('#v-home').innerHTML=st+`
   <section><h2>${Number(m.slice(5))}월 가계부 <small><a href="#book" data-go="book">자세히</a></small></h2>
     <div class="tiles"><div class="tile"><span>수입</span><b class="num">${won(s.i)}</b></div><div class="tile"><span>지출</span><b class="num">${won(s.o)}</b></div><div class="tile"><span>남은 돈</span><b class="num ${cls(s.i-s.o)}">${won(s.i-s.o)}</b></div><div class="tile"><span>이번 달 주식 매수</span><b class="num">${won(inv)}</b></div></div>
     <div class="row" style="margin-top:10px"><button class="btn sm" data-add="tx">+ 지출·수입 적기</button><button class="btn sm ghost" data-add="buy">+ 주식 매수</button></div></section>
@@ -368,8 +448,10 @@ function renderBook(){
     <div class="mrow"><button data-m="-1" aria-label="이전 달">‹</button><b>${esc(mlabel(bookM))}</b><button data-m="1" aria-label="다음 달">›</button></div>
     <div class="tiles"><div class="tile"><span>수입</span><b class="num">${won(s.i)}</b></div><div class="tile"><span>지출</span><b class="num">${won(s.o)}</b></div><div class="tile"><span>남은 돈</span><b class="num ${cls(s.i-s.o)}">${won(s.i-s.o)}</b></div><div class="tile"><span>${bookM===TODAY.slice(0,7)?'지난달 같은 날보다':'지난달보다'} 지출</span><b class="num ${cls(s.o-ps.o)}">${esc(sgn(s.o-ps.o))}</b></div></div>
     <div class="row" style="margin-top:10px"><button class="btn sm" data-add="tx">+ 적기</button></div></section>
+  <section><h2>매달 자동 <button class="btn sm ghost" data-add="recur">+ 추가</button></h2>
+    ${S.recur.map(r=>`<div class="tx" data-edit="recur" data-id="${esc(r.id)}"><div>${esc(r.memo||r.cat)}<br><span>매달 ${esc(r.day)}일 · ${esc(r.cat)}</span></div><div class="num ${r.kind==='in'?'up':''}">${r.kind==='in'?'+':'−'}${won(r.amt)}</div></div>`).join('')||'<div class="empty">월급, 월세, 통신비처럼 매달 같은 건 한 번만 적으면 날짜에 맞춰 알아서 들어가요.</div>'}</section>
   <section><h2>어디에 썼나</h2><div class="cats">${cats.map(([c,v])=>`<div class="c"><span>${esc(c)}</span><div class="t"><i style="width:${(v/mx*100).toFixed(1)}%"></i></div><span class="num">${won(v)}</span></div>`).join('')||'<div class="empty">이 달엔 지출 기록이 없어요.</div>'}</div></section>
-  <section><h2>내역</h2>${Object.entries(days).map(([d,ts])=>`<div class="day">${Number(d.slice(5,7))}월 ${Number(d.slice(8))}일 ${'일월화수목금토'[pd(d).getDay()]}요일</div>${ts.map(t=>`<div class="tx" data-edit="tx" data-id="${esc(t.id)}"><div>${esc(t.memo||t.cat)}<br><span>${esc(t.cat)}</span></div><div class="num ${t.kind==='in'?'up':''}">${t.kind==='in'?'+':'−'}${won(t.amt)}</div></div>`).join('')}`).join('')||'<div class="empty">내역이 없어요.</div>'}</section>`;
+  <section><h2>내역</h2>${Object.entries(days).map(([d,ts])=>`<div class="day">${Number(d.slice(5,7))}월 ${Number(d.slice(8))}일 ${'일월화수목금토'[pd(d).getDay()]}요일</div>${ts.map(t=>`<div class="tx" data-edit="tx" data-id="${esc(t.id)}"><div>${esc(t.memo||t.cat)}<br><span>${esc(t.cat)}${t.src==='sms'?' · 문자':t.src==='noti'?' · 알림':t.rid?' · 매달 자동':''}</span></div><div class="num ${t.kind==='in'?'up':''}">${t.kind==='in'?'+':'−'}${won(t.amt)}</div></div>`).join('')}`).join('')||'<div class="empty">내역이 없어요.</div>'}</section>`;
 }
 
 /* ---------- 목표 ---------- */
@@ -388,8 +470,18 @@ function renderGoal(){
 }
 
 /* ---------- 설정·백업 ---------- */
+const APK='https://github.com/dydgus4263-prog/life-note/releases/latest/download/life-note.apk';
+function autoCard(){
+  if(!window.LifeNoteNative)return `<div class="card"><b>결제하면 가계부에 저절로</b><p class="foot">안드로이드 앱을 설치하면 카드 결제 문자와 카드사 앱 알림을 읽어 가계부에 바로 넣어요. 아이폰은 아직 안 돼요.</p><a class="btn sm" style="display:inline-flex;align-items:center;text-decoration:none" href="${APK}">안드로이드 앱 받기</a></div>`;
+  const st=nativeStatus()||{};
+  return `<div class="card"><b>결제 자동 입력</b><p class="foot">허용하면 결제 문자와 카드사 앱 알림을 읽어 가계부에 넣어요. 결제·입금 내용만 읽고, 어디로도 보내지 않아요.</p>
+  <div class="tx" style="cursor:default"><div>결제 문자 읽기<br><span>카드·은행 결제 문자</span></div>${st.sms?'<span class="num">✓ 켜짐</span>':'<button class="btn sm" id="askSms">허용하기</button>'}</div>
+  <div class="tx" style="cursor:default"><div>카드사 앱 알림 읽기<br><span>앱 푸시, 카카오톡 알림톡으로 오는 결제</span></div>${st.noti?'<span class="num">✓ 켜짐</span>':'<button class="btn sm" id="askNoti">허용하기</button>'}</div>
+  ${st.sms?'<button class="btn sm ghost" id="importMonth" style="margin-top:10px">이번 달 결제 문자 다시 불러오기</button>':''}</div>`;
+}
 function renderSet(){
   $('#v-set').innerHTML=`<section><h2>백업·설정 <button class="btn sm ghost" data-go="home">닫기</button></h2>
+  ${autoCard()}
   <div class="card"><b>기록은 이 기기에만 저장돼요.</b><p class="foot">서버로 보내지 않아요. 휴대폰을 바꾸거나 브라우저 기록을 지우면 사라지니 가끔 백업 파일을 받아 두세요.</p>
   <div class="row"><button class="btn sm" id="exp">백업 파일 받기</button><label class="btn sm ghost" style="display:inline-flex;align-items:center">백업 파일 불러오기<input type="file" id="imp" accept=".json,application/json" hidden></label></div></div>
   <div class="card"><b>글자로 옮기기</b><p class="foot">파일 받기가 안 되는 화면에서는 아래 글을 복사해 두었다가 붙여 넣으면 돼요.</p>
@@ -419,26 +511,26 @@ function wireDel(f,key,item,label){const b=f.querySelector('#del');if(!b)return;
 const acts=item=>`<div class="acts">${item?'<button type="button" class="btn warn" id="del">지우기</button>':'<button type="button" class="btn ghost" data-close>취소</button>'}<button class="btn">저장</button></div>`;
 
 async function loadStocks(){if(!M.stocks)M.stocks=await getJSON('data/stocks.json')||[];return M.stocks}
-function buyForm(item){
-  const b=item||{date:TODAY,qty:'',price:''};let pick=item?{code:b.code,name:b.name,mkt:b.mkt}:null;
-  const f=sheet(`<h3>${item?'기록 고치기':'주식 매수·매도'}</h3>
-    <div class="chips" id="side"><button type="button" data-k="buy" aria-pressed="${!(b.qty<0)}">매수</button><button type="button" data-k="sell" aria-pressed="${b.qty<0}">매도</button></div>
+function buyForm(item,mode){
+  const hold=mode==='hold';const b=item||{date:TODAY,qty:'',price:''};let pick=item?{code:b.code,name:b.name,mkt:b.mkt}:null;
+  const f=sheet(`<h3>${item?'기록 고치기':hold?'지금 가진 주식 넣기':'주식 매수·매도'}</h3>${hold?'<p class="foot">증권사 앱에 나오는 보유 수량과 평균 단가를 그대로 적으면 돼요.</p>':''}
+    <div class="chips" id="side" ${hold?'hidden':''}><button type="button" data-k="buy" aria-pressed="${!(b.qty<0)}">매수</button><button type="button" data-k="sell" aria-pressed="${b.qty<0}">매도</button></div>
     <label class="f" for="q">종목 (이름·코드로 찾기)</label><input id="q" value="${esc(b.name||'')}" placeholder="예: 삼성전자, 엔비디아, TSLA"><div class="res" id="res" hidden></div>
-    <div class="two"><div><label class="f" for="dt">날짜</label><input id="dt" type="date" value="${esc(b.date)}" max="${TODAY}" required></div><div><label class="f" for="qt">수량</label><input id="qt" type="number" step="any" min="0" inputmode="decimal" value="${esc(Math.abs(b.qty)||'')}" required></div></div>
+    <div class="two"><div><label class="f" for="dt">${hold?'산 날짜 (모르면 오늘)':'날짜'}</label><input id="dt" type="date" value="${esc(b.date)}" max="${TODAY}" required></div><div><label class="f" for="qt">수량</label><input id="qt" type="number" step="any" min="0" inputmode="decimal" value="${esc(Math.abs(b.qty)||'')}" required></div></div>
     <label class="f" for="pr" id="prl">1주 가격</label><input id="pr" type="number" step="any" min="0" inputmode="decimal" value="${esc(b.price)}" required>
     <div id="man"></div>${acts(item)}`,f=>{
       if(!pick){toast('목록에서 종목을 골라 주세요');return false}
       const side=f.querySelector('#side [aria-pressed=true]').dataset.k;
-      const rec={id:b.id||uid(),code:pick.code,name:pick.name,mkt:pick.mkt,date:f.dt.value,qty:Number(f.qt.value)*(side==='sell'?-1:1),price:Number(f.pr.value)};
+      const rec={id:b.id||uid(),code:pick.code,name:pick.name,mkt:pick.mkt,date:f.dt.value,qty:Number(f.qt.value)*(side==='sell'?-1:1),price:Number(f.pr.value)};if(hold||b.init)rec.init=true;
       if(pick.mkt==='MANUAL'){const mp=Number(f.querySelector('#mp').value);if(mp)S.manual[pick.code]=mp}
       if(item)Object.assign(item,rec);else S.buys.push(rec);
     });
-  const setPick=p=>{pick=p;f.q.value=p.name;$('#res').hidden=true;$('#prl').textContent='1주 가격 ('+(p.mkt==='US'?'달러':'원')+')';
+  const setPick=p=>{pick=p;f.q.value=p.name;$('#res').hidden=true;$('#prl').textContent=(hold?'평균 단가':'1주 가격')+' ('+(p.mkt==='US'?'달러':'원')+')';
     $('#man').innerHTML=p.mkt==='MANUAL'?`<label class="f" for="mp">지금 가격 (시세가 없는 종목이라 직접 적어요)</label><input id="mp" type="number" step="any" inputmode="decimal" value="${esc(S.manual[p.code]||'')}">`:'';
-    if(!f.pr.value){const np=nowPrice(p.code);if(np&&f.dt.value===TODAY)f.pr.value=np;else{const c=closeOn(p.code,f.dt.value);if(c)f.pr.value=c}}};
+    if(!hold&&!f.pr.value){const np=nowPrice(p.code);if(np&&f.dt.value===TODAY)f.pr.value=np;else{const c=closeOn(p.code,f.dt.value);if(c)f.pr.value=c}}};
   if(pick)setPick(pick);
   f.querySelectorAll('#side button').forEach(x=>x.onclick=()=>f.querySelectorAll('#side button').forEach(y=>y.setAttribute('aria-pressed',y===x)));
-  f.dt.onchange=()=>{if(pick&&!item){const c=f.dt.value===TODAY?nowPrice(pick.code):closeOn(pick.code,f.dt.value);if(c)f.pr.value=c}};
+  f.dt.onchange=()=>{if(pick&&!item&&!hold){const c=f.dt.value===TODAY?nowPrice(pick.code):closeOn(pick.code,f.dt.value);if(c)f.pr.value=c}};
   f.q.oninput=async()=>{
     pick=null;const q=f.q.value.trim().toLowerCase();const r=$('#res');if(!q){r.hidden=true;return}
     const all=await loadStocks();const hit=[];
@@ -461,7 +553,7 @@ function txForm(item){
     <label class="f">분류</label><div class="chips" id="cat"></div>
     <div class="two"><div><label class="f" for="dt">날짜</label><input id="dt" type="date" value="${esc(t.date)}" required></div><div><label class="f" for="mm">메모</label><input id="mm" value="${esc(t.memo)}" placeholder="점심, 월세…"></div></div>${acts(item)}`,f=>{
       const rec={id:t.id||uid(),date:f.dt.value,kind,cat,amt:Number(f.am.value),memo:f.mm.value.trim()};
-      if(item)Object.assign(item,rec);else S.tx.push(rec);bookM=rec.date.slice(0,7);
+      if(item&&item.src&&rec.memo)S.catMap[rec.memo]=cat;if(item)Object.assign(item,rec);else S.tx.push(rec);bookM=rec.date.slice(0,7);
     });
   const drawCats=()=>{const list=kind==='out'?OUT:IN;if(!list.includes(cat))cat=list[0];$('#cat').innerHTML=list.map(c=>`<button type="button" aria-pressed="${c===cat}">${esc(c)}</button>`).join('');$('#cat').querySelectorAll('button').forEach(b=>b.onclick=()=>{cat=b.textContent;drawCats()})};
   drawCats();
@@ -488,6 +580,22 @@ function goalForm(item){
   f.querySelectorAll('#kd button').forEach(b=>b.onclick=()=>{kind=b.dataset.k;f.querySelectorAll('#kd button').forEach(y=>y.setAttribute('aria-pressed',y===b));kx()});
   wireDel(f,'goals',item,'목표를');
 }
+function recurForm(item){
+  const r=item||{kind:'out',cat:'주거·통신',amt:'',memo:'',day:Number(TODAY.slice(8))};let kind=r.kind,cat=r.cat;
+  const f=sheet(`<h3>매달 자동 ${item?'고치기':'추가'}</h3>
+    <div class="chips" id="kind"><button type="button" data-k="out" aria-pressed="${kind==='out'}">지출</button><button type="button" data-k="in" aria-pressed="${kind==='in'}">수입</button></div>
+    <div class="two"><div><label class="f" for="mm">이름</label><input id="mm" value="${esc(r.memo)}" placeholder="월급, 월세, 넷플릭스" required></div><div><label class="f" for="dy">매달 며칠</label><input id="dy" type="number" min="1" max="31" value="${esc(r.day)}" required></div></div>
+    <label class="f" for="am">금액(원)</label><input id="am" type="number" min="0" inputmode="numeric" value="${esc(r.amt)}" required>
+    <label class="f">분류</label><div class="chips" id="cat"></div>
+    <p class="foot">고친 내용은 다음 달부터 들어가요. 이미 들어간 내역은 가계부에서 고치면 돼요.</p>${acts(item)}`,f=>{
+      const rec={id:r.id||uid(),kind,cat,amt:Number(f.am.value),memo:f.mm.value.trim(),day:Math.min(31,Math.max(1,Number(f.dy.value)||1)),from:r.from||TODAY.slice(0,7),done:r.done||[]};
+      if(item)Object.assign(item,rec);else S.recur.push(rec);applyRecur();
+    });
+  const drawCats=()=>{const list=kind==='out'?OUT:IN;if(!list.includes(cat))cat=list[0];$('#cat').innerHTML=list.map(c=>`<button type="button" aria-pressed="${c===cat}">${esc(c)}</button>`).join('');$('#cat').querySelectorAll('button').forEach(b=>b.onclick=()=>{cat=b.textContent;drawCats()})};
+  drawCats();
+  f.querySelectorAll('#kind button').forEach(b=>b.onclick=()=>{kind=b.dataset.k;f.querySelectorAll('#kind button').forEach(y=>y.setAttribute('aria-pressed',y===b));drawCats()});
+  wireDel(f,'recur',item,'매달 자동 항목을');
+}
 function otherForm(item){
   const o=item||{name:'',amt:''};
   const f=sheet(`<h3>현금·예금</h3><label class="f" for="nm">이름</label><input id="nm" value="${esc(o.name)}" placeholder="예: 파킹통장" required>
@@ -498,22 +606,28 @@ function otherForm(item){
 
 /* ---------- 이벤트 ---------- */
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-go],[data-add],[data-edit],[data-inc],[data-chk],[data-m],[data-s],[data-v],[data-r],#clearSample,#toSet,#exp,#copy,#paste,#wipe');if(!t)return;
+  const t=e.target.closest('[data-go],[data-add],[data-edit],[data-inc],[data-chk],[data-m],[data-s],[data-v],[data-r],#clearSample,#askSms,#askNoti,#importMonth,#startDone,#startSample,#toSet,#exp,#copy,#paste,#wipe');if(!t)return;
   if(t.dataset.go){e.preventDefault();go(t.dataset.go)}
   else if(t.dataset.v&&t.closest('#tabs'))go(t.dataset.v);
-  else if(t.dataset.add)({buy:buyForm,tx:txForm,goal:goalForm,other:otherForm})[t.dataset.add]();
-  else if(t.dataset.edit){const k={buy:'buys',tx:'tx',goal:'goals',other:'others'}[t.dataset.edit];const it=S[k].find(x=>x.id===t.dataset.id);({buy:buyForm,tx:txForm,goal:goalForm,other:otherForm})[t.dataset.edit](it)}
+  else if(t.dataset.add==='hold')buyForm(null,'hold');
+  else if(t.dataset.add)({buy:buyForm,tx:txForm,goal:goalForm,other:otherForm,recur:recurForm})[t.dataset.add]();
+  else if(t.dataset.edit){const k={buy:'buys',tx:'tx',goal:'goals',other:'others',recur:'recur'}[t.dataset.edit];const it=S[k].find(x=>x.id===t.dataset.id);({buy:buyForm,tx:txForm,goal:goalForm,other:otherForm,recur:recurForm})[t.dataset.edit](it)}
+  else if(t.id==='askSms')window.LifeNoteNative.askSms();
+  else if(t.id==='askNoti')window.LifeNoteNative.askNoti();
+  else if(t.id==='importMonth'){window.LifeNoteNative.importMonth();toast('이번 달 문자를 읽는 중이에요')}
+  else if(t.id==='startDone'){S.start=false;commit()}
+  else if(t.id==='startSample'){S=sample();commit()}
   else if(t.dataset.inc){const g=S.goals.find(x=>x.id===t.dataset.inc);g.cur=Math.max(0,(g.cur||0)+Number(t.dataset.d));commit();if(Number(t.dataset.d)>0&&g.cur===g.target)toast('목표를 이뤘어요')}
   else if(t.dataset.chk){const g=S.goals.find(x=>x.id===t.dataset.chk);g.done=!g.done;commit()}
   else if(t.dataset.m){const[y,m]=bookM.split('-').map(Number);const d=new Date(y,m-1+Number(t.dataset.m),1);bookM=d.getFullYear()+'-'+pad(d.getMonth()+1);renderBook()}
   else if(t.dataset.s){stockView=t.dataset.s;renderStock()}
   else if(t.dataset.r){range=t.dataset.r;document.querySelectorAll('#rangeSeg button').forEach(b=>b.setAttribute('aria-pressed',b===t));if(range==='m'&&!M.monthly)loadMonthly();else renderBand()}
-  else if(t.id==='clearSample'){const old=S;S={buys:[],others:[],tx:[],goals:[],manual:{}};commit();toast('예시를 지웠어요',()=>{S=old})}
+  else if(t.id==='clearSample'){const old=S;S=fresh();commit();toast('예시를 지웠어요',()=>{S=old})}
   else if(t.id==='toSet')go('set');
   else if(t.id==='exp'){const blob=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='인생관리-백업-'+TODAY+'.json';document.body.appendChild(a);a.click();a.remove();toast('백업 파일을 받았어요. 안 받아지면 아래 글자 복사를 쓰세요')}
   else if(t.id==='copy'){navigator.clipboard?.writeText(JSON.stringify(S)).then(()=>toast('복사했어요'),()=>{$('#dump').select();toast('글자를 길게 눌러 복사하세요')})}
   else if(t.id==='paste'){try{const x=JSON.parse($('#dump').value);if(!x.buys)throw 0;const old=S;S=x;S.sample=false;commit();toast('불러왔어요',()=>{S=old})}catch(err){toast('백업 내용이 올바르지 않아요')}}
-  else if(t.id==='wipe'){if(t.dataset.sure){const old=S;S={buys:[],others:[],tx:[],goals:[],manual:{}};commit();toast('모두 지웠어요',()=>{S=old})}else{t.dataset.sure=1;t.textContent='한 번 더 누르면 지워져요'}}
+  else if(t.id==='wipe'){if(t.dataset.sure){const old=S;S=fresh();commit();toast('모두 지웠어요',()=>{S=old})}else{t.dataset.sure=1;t.textContent='한 번 더 누르면 지워져요'}}
 });
 document.addEventListener('change',e=>{if(e.target.id!=='imp')return;const file=e.target.files[0];if(!file)return;file.text().then(s=>{const x=JSON.parse(s);if(!x.buys)throw 0;const old=S;S=x;S.sample=false;commit();toast('불러왔어요',()=>{S=old})}).catch(()=>toast('백업 파일이 올바르지 않아요'))});
 ['home','stock','book','goal'].forEach(v=>{if(location.hash==='#'+v)view=v});
@@ -521,6 +635,7 @@ window.addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(['ho
 
 async function loadMonthly(){$('#priceAt').textContent='월별 시세 불러오는 중…';M.monthly=await getJSON('data/monthly.json')||{};M.mk=null;render()}
 async function boot(){
+  applyRecur();booted=true;
   go(view);
   const [l,d]=await Promise.all([getJSON('data/latest.json'),getJSON('data/daily.json')]);
   M.latest=l;M.daily=d;M.idx={};

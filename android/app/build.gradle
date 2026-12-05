@@ -1,0 +1,19 @@
+plugins { id 'com.android.application' }
+def vc = (System.getenv('VERSION_CODE') ?: '1') as int
+android {
+    namespace 'io.github.dydgus4263.lifenote'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'io.github.dydgus4263.lifenote'
+        minSdk 26
+        targetSdk 34
+        versionCode vc
+        versionName "0.1.${vc}"
+    }
+    // 시험 배포용 서명 키(설치 후 업데이트가 이어지도록 고정). 플레이 스토어 출시 땐 별도 업로드 키를 쓴다.
+    signingConfigs {
+        test { storeFile file('test.keystore'); storePassword 'lifenote'; keyAlias 'lifenote'; keyPassword 'lifenote' }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.test } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
