@@ -158,7 +158,7 @@ const OUT=['식비','카페·간식','교통','주거·통신','쇼핑','생활'
 const IN=['월급','부수입','용돈','이자·배당','기타'];
 const AREAS=['돈','건강','공부','관계','취미','기타'];
 const KW=[['쇼핑',/하이마트|전자랜드|삼성스토어|애플스토어|APPLE/i],['카페·간식',/스타벅스|커피|카페|투썸|이디야|메가엠지씨|메가커피|빽다방|컴포즈|할리스|폴바셋|베이커리|파리바게|뚜레쥬르|배스킨|설빙|던킨|공차|크리스피/i],
- ['식비',/배달의민족|배민|요기요|쿠팡이츠|식당|김밥|맥도날드|버거|롯데리아|맘스터치|치킨|피자|이마트|홈플러스|롯데마트|하나로|GS25|지에스25|CU|씨유|세븐일레븐|이마트24|편의점|정육|떡볶이|국밥|분식|한솥|본죽|서브웨이|푸드|레스토랑|마트/i],
+ ['식비',/벤디스|식권대장|배달의민족|배민|요기요|쿠팡이츠|식당|김밥|맥도날드|버거|롯데리아|맘스터치|치킨|피자|이마트|홈플러스|롯데마트|하나로|GS25|지에스25|CU|씨유|세븐일레븐|이마트24|편의점|정육|떡볶이|국밥|분식|한솥|본죽|서브웨이|푸드|레스토랑|마트/i],
  ['교통',/택시|카카오T|카카오모빌|티머니|코레일|SRT|버스|지하철|주유|칼텍스|SK에너지|S-OIL|에쓰오일|오일뱅크|주차|하이패스|쏘카|대한항공|아시아나|제주항공|진에어|티웨이/i],
  ['주거·통신',/SKT|SK텔레콤|KT|LG유플|유플러스|통신|관리비|도시가스|한국전력|한전|수도|월세/i],
  ['의료',/병원|의원|약국|치과|한의원|안과|피부과|정형외과|내과/i],
@@ -180,7 +180,9 @@ function parseSms(text,dflt){
     const all=lines.join(' ').replace(/\[(Web|국외)발신\]/g,' ');
     let amt=null,amtIdx=-1;
     for(const m of all.matchAll(/([\d,]+)\s*원/g)){const pre=all.slice(Math.max(0,m.index-5),m.index);if(/누적|잔액|잔고|한도|총/.test(pre))continue;const v=Number(m[1].replace(/,/g,''));if(v>0){amt=v;amtIdx=m.index;break}}
-    if(amt==null)continue;
+    if(amt==null){const k=all.match(/KRW\s*([\d,]+)/);if(k)amt=Number(k[1].replace(/,/g,''))}
+    if(amt==null){const u=all.match(/(USD|US\$|\$)\s*([\d,]+(?:\.\d+)?)/);if(u)amt=Math.round(Number(u[2].replace(/,/g,''))*(nowPrice('USDKRW')||1350))}
+    if(!amt)continue;
     const kind=/입금/.test(all)&&!/승인/.test(all)?'in':'out';
     const cancel=/취소/.test(all);
     const dm=all.match(/(?:^|[^\d,])(\d{1,2})[\/.\-](\d{1,2})(?![\d,])/);
@@ -190,7 +192,7 @@ function parseSms(text,dflt){
     const junk=/누적|잔액|잔고|승인|일시불|할부|^\d|원$|카드|님$|\*|발신|입금|출금|체크/;
     let memo='';
     const tm=all.match(/\d{1,2}:\d{2}\s+(.+)/);
-    if(tm)memo=tm[1].split(/\s+(누적|잔액|잔고)/)[0].trim();
+    if(tm)memo=tm[1].split(/\s*(누적|잔액|잔고)/)[0].replace(/(KRW|USD|US\$|\$)\s*[\d,.]+/g,' ').trim().replace(/^\([A-Z]{2}\)/,'').replace(/\*+$/,'').trim();
     if(!memo||/^[\d,]+원?$/.test(memo)){memo=lines.filter(l=>!junk.test(l)&&!/[\d,]+\s*원/.test(l)&&!/\d{1,2}[\/.]\d{1,2}/.test(l)).pop()||''}
     memo=memo.replace(/\(?(일시불|\d+개월)\)?/g,' ').replace(/[\d,]+\s*원/g,' ').replace(/(입금|출금|승인|결제|사용|체크)/g,' ').replace(/\s+/g,' ').trim();
     if(!memo)memo=card||'카드 결제';
@@ -201,9 +203,13 @@ function parseSms(text,dflt){
 function addFromSms(text,src='sms',dflt){
   let add=0,cancel=0;
   for(const x of parseSms(text,dflt)){
-    if(x.cancel){const i=S.tx.findIndex(t=>(t.src==='sms'||t.src==='noti')&&t.amt===x.amt&&t.kind===x.kind);if(i>=0){S.tx.splice(i,1);cancel++}continue}
+    if(x.cancel){const i=S.tx.findIndex(t=>(t.src==='sms'||t.src==='noti')&&t.amt===x.amt&&t.kind===x.kind&&!t.neg);if(i>=0){S.tx.splice(i,1);cancel++;continue}
+      // 승인 기록이 없으면(지난달 결제 등) 그만큼 빼는 줄을 넣는다
+      if(S.tx.some(t=>t.neg&&t.date===x.date&&t.amt===-x.amt))continue;
+      S.tx.push({id:uid(),date:x.date,kind:x.kind,cat:guessCat(x.memo,x.kind),amt:-x.amt,memo:x.memo+' 취소',src,neg:true});cancel++;continue}
     // 같은 출처면 날짜·금액·가게가 같을 때, 문자와 알림처럼 출처가 다르면 날짜·금액만 같아도 같은 결제로 본다
-    if(S.tx.some(t=>t.date===x.date&&t.amt===x.amt&&t.kind===x.kind&&(t.memo===x.memo||(t.src&&t.src!==src&&(t.src==='sms'||t.src==='noti')))))continue;
+    const sq=v=>String(v||'').replace(/\s+/g,'');
+    if(S.tx.some(t=>t.date===x.date&&t.amt===x.amt&&t.kind===x.kind&&(sq(t.memo)===sq(x.memo)||(t.src&&t.src!==src&&(t.src==='sms'||t.src==='noti')))))continue;
     S.tx.push({id:uid(),date:x.date,kind:x.kind,cat:guessCat(x.memo,x.kind),amt:x.amt,memo:x.memo,src});add++;
   }
   return {add,cancel};
@@ -452,7 +458,7 @@ function renderBook(){
   <section><h2>매달 자동 <button class="btn sm ghost" data-add="recur">+ 추가</button></h2>
     ${S.recur.map(r=>`<div class="tx" data-edit="recur" data-id="${esc(r.id)}"><div>${esc(r.memo||r.cat)}<br><span>매달 ${esc(r.day)}일 · ${esc(r.cat)}</span></div><div class="num ${r.kind==='in'?'up':''}">${r.kind==='in'?'+':'−'}${won(r.amt)}</div></div>`).join('')||'<div class="empty">월급, 월세, 통신비처럼 매달 같은 건 한 번만 적으면 날짜에 맞춰 알아서 들어가요.</div>'}</section>
   <section><h2>어디에 썼나</h2><div class="cats">${cats.map(([c,v])=>`<div class="c"><span>${esc(c)}</span><div class="t"><i style="width:${(v/mx*100).toFixed(1)}%"></i></div><span class="num">${won(v)}</span></div>`).join('')||'<div class="empty">이 달엔 지출 기록이 없어요.</div>'}</div></section>
-  <section><h2>내역</h2>${Object.entries(days).map(([d,ts])=>`<div class="day">${Number(d.slice(5,7))}월 ${Number(d.slice(8))}일 ${'일월화수목금토'[pd(d).getDay()]}요일</div>${ts.map(t=>`<div class="tx" data-edit="tx" data-id="${esc(t.id)}"><div>${esc(t.memo||t.cat)}<br><span>${esc(t.cat)}${t.src==='sms'?' · 문자':t.src==='noti'?' · 알림':t.rid?' · 매달 자동':''}</span></div><div class="num ${t.kind==='in'?'up':''}">${t.kind==='in'?'+':'−'}${won(t.amt)}</div></div>`).join('')}`).join('')||'<div class="empty">내역이 없어요.</div>'}</section>`;
+  <section><h2>내역</h2>${Object.entries(days).map(([d,ts])=>`<div class="day">${Number(d.slice(5,7))}월 ${Number(d.slice(8))}일 ${'일월화수목금토'[pd(d).getDay()]}요일</div>${ts.map(t=>`<div class="tx" data-edit="tx" data-id="${esc(t.id)}"><div>${esc(t.memo||t.cat)}<br><span>${esc(t.cat)}${t.src==='sms'?' · 문자':t.src==='noti'?' · 알림':t.rid?' · 매달 자동':''}</span></div><div class="num ${t.kind==='in'?'up':''}">${(t.kind==='in')!==(t.amt<0)?'+':'−'}${won(Math.abs(t.amt))}</div></div>`).join('')}`).join('')||'<div class="empty">내역이 없어요.</div>'}</section>`;
 }
 
 /* ---------- 목표 ---------- */

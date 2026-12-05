@@ -19,6 +19,12 @@ public class NotiListener extends NotificationListenerService {
         CharSequence ti = e.getCharSequence(Notification.EXTRA_TITLE);
         CharSequence tx = e.getCharSequence(Notification.EXTRA_BIG_TEXT);
         if (tx == null) tx = e.getCharSequence(Notification.EXTRA_TEXT);
+        // 삼성 메시지 등 대화형 알림은 마지막 메시지 본문을 쓴다 (여러 개 쌓이면 EXTRA_TEXT가 "새 메시지 2개"가 됨)
+        android.os.Parcelable[] ms = e.getParcelableArray(Notification.EXTRA_MESSAGES);
+        if (ms != null && ms.length > 0 && ms[ms.length - 1] instanceof Bundle) {
+            CharSequence mt = ((Bundle) ms[ms.length - 1]).getCharSequence("text");
+            if (mt != null) tx = mt;
+        }
         String title = ti == null ? "" : ti.toString();
         String t = title + "\n" + (tx == null ? "" : tx.toString());
         // 카카오톡은 카드사·은행 알림톡만 (친구 대화는 읽지 않음)
