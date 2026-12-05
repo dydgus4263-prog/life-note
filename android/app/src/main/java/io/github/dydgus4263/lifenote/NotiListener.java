@@ -13,8 +13,8 @@ public class NotiListener extends NotificationListenerService {
     public void onNotificationPosted(StatusBarNotification sbn) {
         String pkg = sbn.getPackageName();
         if (pkg.equals(getPackageName())) return;
-        // 문자 앱 알림은 SmsReceiver가 이미 받으므로 건너뛴다
-        if (pkg.contains("messaging") || pkg.contains("mms") || pkg.contains(".sms")) return;
+        // 장문·[Web발신] 결제 문자(MMS)는 SmsReceiver로 오지 않아 문자 앱 알림에서 받는다 (중복은 웹 화면이 걸러냄)
+        if ((sbn.getNotification().flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         Bundle e = sbn.getNotification().extras;
         CharSequence ti = e.getCharSequence(Notification.EXTRA_TITLE);
         CharSequence tx = e.getCharSequence(Notification.EXTRA_BIG_TEXT);

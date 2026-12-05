@@ -214,6 +214,7 @@ window.lifeNoteDrain=()=>{const N=window.LifeNoteNative;if(!N)return;let a=[];tr
   if(!a.length)return;let add=0,cancel=0;for(const x of a){const r=addFromSms(String(x.t||''),x.s||'sms',x.d);add+=r.add;cancel+=r.cancel}
   save();if(booted){render();if(add||cancel)toast(add?`결제 ${add}건을 가계부에 넣었어요`:`취소된 결제 ${cancel}건을 지웠어요`)}};
 window.lifeNotePerm=()=>{if(booted)render()};
+window.lifeNoteScanned=(sms,mms,hit)=>{if(booted)toast(hit?`이번 달 문자 ${sms+mms}개 중 결제 ${hit}개를 읽었어요`:`이번 달 문자 ${sms+mms}개를 봤는데 결제 문자를 못 찾았어요`)};
 const nativeStatus=()=>{try{return JSON.parse(window.LifeNoteNative.status())}catch(e){return null}};
 window.lifeNoteSms=text=>{const r=addFromSms(String(text||''));save();if(booted){render();if(r.add||r.cancel)toast(r.add?`결제 문자에서 ${r.add}건을 가계부에 넣었어요`:`취소 문자로 ${r.cancel}건을 지웠어요`)}return r.add};
 /* 매달 자동 수입·지출 */

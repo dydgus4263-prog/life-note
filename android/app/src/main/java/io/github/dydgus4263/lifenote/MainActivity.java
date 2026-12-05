@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
     void drain() { if (w != null) w.evaluateJavascript("window.lifeNoteDrain&&window.lifeNoteDrain()", null); }
     void perm() { if (w != null) w.evaluateJavascript("window.lifeNotePerm&&window.lifeNotePerm()", null); }
 
-    @Override protected void onResume() { super.onResume(); drain(); perm(); }
+    @Override protected void onResume() { super.onResume(); catchUp(); drain(); perm(); }
     @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); w.saveState(o); }
     @Override protected void onDestroy() { Queue.listener = null; super.onDestroy(); }
     @Override public void onBackPressed() { if (w.canGoBack()) w.goBack(); else super.onBackPressed(); }
@@ -73,17 +73,63 @@ public class MainActivity extends Activity {
         Calendar c = Calendar.getInstance();
         c.set(Calendar.DAY_OF_MONTH, 1);
         c.set(Calendar.HOUR_OF_DAY, 0); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0);
+        scan(c.getTimeInMillis(), true);
+    }
+
+    /** 앱을 열 때마다 지난번 이후 받은 문자를 다시 훑는다. 실시간으로 놓친 결제도 여기서 채워진다 */
+    void catchUp() {
+        if (!hasSms()) return;
+        long since = getSharedPreferences("lifenote_scan", 0).getLong("last", 0);
+        if (since == 0) { importMonth(); return; }
+        scan(since - 3L * 24 * 3600 * 1000, false);
+    }
+
+    /** 일반 문자(SMS)와 장문·[Web발신] 문자(LMS/MMS)를 모두 읽는다 */
+    void scan(long since, boolean report) {
         Runnable l = Queue.listener;
         Queue.listener = null;
+        int sms = 0, mms = 0, hit = 0;
         try (Cursor cur = getContentResolver().query(Uri.parse("content://sms/inbox"),
-                new String[]{"body", "date"}, "date>=?", new String[]{String.valueOf(c.getTimeInMillis())}, "date ASC")) {
+                new String[]{"body", "date"}, "date>=?", new String[]{String.valueOf(since)}, "date ASC")) {
             while (cur != null && cur.moveToNext()) {
+                sms++;
                 String body = cur.getString(0);
-                if (Queue.looksLikePayment(body)) Queue.add(this, body, "sms", cur.getLong(1));
+                if (Queue.looksLikePayment(body)) { Queue.add(this, body, "sms", cur.getLong(1)); hit++; }
             }
         } catch (Exception ignored) { }
+        try (Cursor cur = getContentResolver().query(Uri.parse("content://mms"),
+                new String[]{"_id", "date", "msg_box"}, "date>=? AND msg_box=1", new String[]{String.valueOf(since / 1000)}, "date ASC")) {
+            while (cur != null && cur.moveToNext()) {
+                mms++;
+                String body = mmsText(cur.getString(0));
+                if (Queue.looksLikePayment(body)) { Queue.add(this, body, "sms", cur.getLong(1) * 1000); hit++; }
+            }
+        } catch (Exception ignored) { }
+        getSharedPreferences("lifenote_scan", 0).edit().putLong("last", System.currentTimeMillis()).apply();
         Queue.listener = l;
         drain();
+        if (report && w != null) {
+            final String js = "window.lifeNoteScanned&&window.lifeNoteScanned(" + sms + "," + mms + "," + hit + ")";
+            w.postDelayed(() -> w.evaluateJavascript(js, null), 400);
+        }
+    }
+
+    String mmsText(String id) {
+        StringBuilder b = new StringBuilder();
+        try (Cursor p = getContentResolver().query(Uri.parse("content://mms/part"),
+                new String[]{"_id", "ct", "text", "_data"}, "mid=?", new String[]{id}, null)) {
+            while (p != null && p.moveToNext()) {
+                if (!"text/plain".equals(p.getString(1))) continue;
+                String t = p.getString(2);
+                if (p.getString(3) != null) {
+                    try (java.io.InputStream in = getContentResolver().openInputStream(Uri.parse("content://mms/part/" + p.getString(0)))) {
+                        t = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                    } catch (Exception ignored) { }
+                }
+                if (t != null) b.append(t).append("\n");
+            }
+        } catch (Exception ignored) { }
+        return b.toString();
     }
 
     class Bridge {
