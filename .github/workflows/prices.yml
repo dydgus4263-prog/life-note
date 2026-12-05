@@ -1,0 +1,25 @@
+name: 시세 갱신
+on:
+  schedule:
+    - cron: '0 3 * * *'    # 한국 낮 12시
+    - cron: '0 15 * * *'   # 한국 밤 12시
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 시세 받기
+        run: |
+          H=$(TZ=Asia/Seoul date +%H)
+          if [ "$H" -ge 6 ] && [ "$H" -lt 18 ]; then MODE=noon; else MODE=midnight; fi
+          python3 fetch_prices.py . $MODE
+      - name: 저장
+        run: |
+          git config user.name "price-bot"
+          git config user.email "price-bot@users.noreply.github.com"
+          git add data/latest.json data/daily.json data/monthly.json
+          git commit -m "시세 갱신 $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')" || exit 0
+          git push
