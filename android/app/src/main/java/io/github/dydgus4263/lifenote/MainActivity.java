@@ -87,6 +87,9 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
+        @JavascriptInterface public int version() {
+            try { return (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); } catch (Exception e) { return 0; }
+        }
         @JavascriptInterface public String take() { return Queue.take(MainActivity.this); }
         @JavascriptInterface public String status() { return "{\"sms\":" + hasSms() + ",\"noti\":" + hasNoti() + "}"; }
         @JavascriptInterface public void askSms() {
