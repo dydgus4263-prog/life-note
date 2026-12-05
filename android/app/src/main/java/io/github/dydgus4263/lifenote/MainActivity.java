@@ -111,11 +111,35 @@ public class MainActivity extends Activity {
                 if (Queue.looksLikePayment(body)) { Queue.add(this, body, "sms", cur.getLong(1) * 1000); hit++; }
             }
         } catch (Exception ignored) { }
+        // 삼성 메시지의 채팅·'알림' 메시지(RCS)는 따로 보관된다. 읽을 수 있는 폰에서는 함께 읽는다
+        int rcs = 0;
+        String rcsInfo = "";
+        for (String u : new String[]{"content://im/chat", "content://im/message"}) {
+            try (Cursor cur = getContentResolver().query(Uri.parse(u), null, null, null, null)) {
+                if (cur == null) { rcsInfo += u + " 없음; "; continue; }
+                int bi = -1, di = -1, ti = cur.getColumnIndex("type");
+                for (String n : new String[]{"body", "text", "content"}) if (bi < 0) bi = cur.getColumnIndex(n);
+                for (String n : new String[]{"date", "timestamp", "date_sent"}) if (di < 0) di = cur.getColumnIndex(n);
+                rcsInfo += u + " " + cur.getCount() + "개 열=" + String.join(",", cur.getColumnNames()).substring(0, Math.min(200, String.join(",", cur.getColumnNames()).length())) + "; ";
+                if (bi < 0) continue;
+                while (cur.moveToNext()) {
+                    long d = di >= 0 ? cur.getLong(di) : System.currentTimeMillis();
+                    if (d > 0 && d < 100000000000L) d *= 1000;
+                    if (d < since) continue;
+                    if (ti >= 0 && cur.getInt(ti) == 2) continue; // 보낸 메시지
+                    String body = cur.getString(bi);
+                    rcs++;
+                    if (Queue.looksLikePayment(body)) { Queue.add(this, body, "sms", d); hit++; }
+                }
+                break;
+            } catch (Exception ex) { rcsInfo += u + " 오류 " + ex.getClass().getSimpleName() + ": " + ex.getMessage() + "; "; }
+        }
+        Queue.log(this, "문자 불러오기: 문자 " + sms + " · 장문 " + mms + " · 채팅 " + rcs + " → 결제 " + hit, "", rcsInfo);
         getSharedPreferences("lifenote_scan", 0).edit().putLong("last", System.currentTimeMillis()).apply();
         Queue.listener = l;
         drain();
         if (report && w != null) {
-            final String js = "window.lifeNoteScanned&&window.lifeNoteScanned(" + sms + "," + mms + "," + hit + ")";
+            final int rcsN = rcs; final String js = "window.lifeNoteScanned&&window.lifeNoteScanned(" + sms + "," + (mms + rcs) + "," + hit + ")";
             w.postDelayed(() -> w.evaluateJavascript(js, null), 400);
         }
     }

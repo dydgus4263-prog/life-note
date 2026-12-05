@@ -43,7 +43,7 @@ public class Queue {
             JSONObject o = new JSONObject();
             o.put("at", new SimpleDateFormat("MM/dd HH:mm:ss", Locale.KOREA).format(new Date()));
             o.put("w", what); o.put("p", pkg);
-            o.put("t", text.length() > 120 ? text.substring(0, 120) : text);
+            o.put("t", text.length() > 400 ? text.substring(0, 400) : text);
             a.put(o);
             JSONArray b = new JSONArray();
             for (int i = Math.max(0, a.length() - 40); i < a.length(); i++) b.put(a.get(i));
