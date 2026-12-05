@@ -35,6 +35,23 @@ public class Queue {
         if (l != null) l.run();
     }
 
+    /** 진단 기록: 최근 40개 (돈 관련 알림만) */
+    static synchronized void log(Context c, String what, String pkg, String text) {
+        SharedPreferences sp = c.getSharedPreferences("lifenote_log", 0);
+        try {
+            JSONArray a = new JSONArray(sp.getString("l", "[]"));
+            JSONObject o = new JSONObject();
+            o.put("at", new SimpleDateFormat("MM/dd HH:mm:ss", Locale.KOREA).format(new Date()));
+            o.put("w", what); o.put("p", pkg);
+            o.put("t", text.length() > 120 ? text.substring(0, 120) : text);
+            a.put(o);
+            JSONArray b = new JSONArray();
+            for (int i = Math.max(0, a.length() - 40); i < a.length(); i++) b.put(a.get(i));
+            sp.edit().putString("l", b.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+    static String logs(Context c) { return c.getSharedPreferences("lifenote_log", 0).getString("l", "[]"); }
+
     static synchronized String take(Context c) {
         SharedPreferences sp = c.getSharedPreferences(P, 0);
         String q = sp.getString("q", "[]");

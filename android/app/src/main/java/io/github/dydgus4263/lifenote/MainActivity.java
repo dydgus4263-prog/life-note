@@ -47,7 +47,13 @@ public class MainActivity extends Activity {
     void drain() { if (w != null) w.evaluateJavascript("window.lifeNoteDrain&&window.lifeNoteDrain()", null); }
     void perm() { if (w != null) w.evaluateJavascript("window.lifeNotePerm&&window.lifeNotePerm()", null); }
 
-    @Override protected void onResume() { super.onResume(); catchUp(); drain(); perm(); }
+    @Override protected void onResume() {
+        super.onResume();
+        if (hasNoti() && NotiListener.self == null) {
+            try { android.service.notification.NotificationListenerService.requestRebind(new android.content.ComponentName(this, NotiListener.class)); } catch (Exception ignored) { }
+        }
+        catchUp(); drain(); perm();
+    }
     @Override protected void onSaveInstanceState(Bundle o) { super.onSaveInstanceState(o); w.saveState(o); }
     @Override protected void onDestroy() { Queue.listener = null; super.onDestroy(); }
     @Override public void onBackPressed() { if (w.canGoBack()) w.goBack(); else super.onBackPressed(); }
@@ -136,6 +142,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface public int version() {
             try { return (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); } catch (Exception e) { return 0; }
         }
+        @JavascriptInterface public String logs() { return Queue.logs(MainActivity.this); }
+        @JavascriptInterface public void rescan() {
+            NotiListener n = NotiListener.self;
+            if (n != null) n.rescan();
+            else if (hasNoti()) try { android.service.notification.NotificationListenerService.requestRebind(new android.content.ComponentName(MainActivity.this, NotiListener.class)); } catch (Exception ignored) { }
+            runOnUiThread(MainActivity.this::drain);
+        }
+        @JavascriptInterface public boolean bound() { return NotiListener.self != null; }
         @JavascriptInterface public String take() { return Queue.take(MainActivity.this); }
         @JavascriptInterface public String status() { return "{\"sms\":" + hasSms() + ",\"noti\":" + hasNoti() + "}"; }
         @JavascriptInterface public void askSms() {
