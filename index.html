@@ -406,7 +406,7 @@ function renderHome(){
     <div class="tiles"><div class="tile"><span>수입</span><b class="num">${won(s.i)}</b></div><div class="tile"><span>지출</span><b class="num">${won(s.o)}</b></div><div class="tile"><span>남은 돈</span><b class="num ${cls(s.i-s.o)}">${won(s.i-s.o)}</b></div><div class="tile"><span>이번 달 주식 매수</span><b class="num">${won(inv)}</b></div></div>
     <div class="row" style="margin-top:10px"><button class="btn sm" data-add="tx">+ 지출·수입 적기</button><button class="btn sm ghost" data-add="buy">+ 주식 매수</button></div></section>
   <section><h2>보유 주식 <small><a href="#stock" data-go="stock">표로 보기</a></small></h2>
-    ${h.length?h.slice(0,5).map(x=>`<div class="tx" data-go="stock"><div>${esc(x.name)}<br><span>${esc(+x.qty.toFixed(4))}주</span></div><div style="text-align:right" class="num">${won(x.v)}<br><span class="${cls(x.pl)}">${esc(sgn(x.pl))} (${esc(pct(x.cost?x.pl/x.cost:0))})</span></div></div>`).join(''):'<div class="empty">아직 주식 기록이 없어요.</div>'}</section>
+    ${h.length?h.slice(0,5).map(x=>`<div class="tx" data-hold="${esc(x.code)}"><div>${esc(x.name)}<br><span>${esc(+x.qty.toFixed(4))}주</span></div><div style="text-align:right" class="num">${won(x.v)}<br><span class="${cls(x.pl)}">${esc(sgn(x.pl))} (${esc(pct(x.cost?x.pl/x.cost:0))})</span></div></div>`).join(''):'<div class="empty">아직 주식 기록이 없어요.</div>'}</section>
   <section><h2>목표 <small><a href="#goal" data-go="goal">전체 ${S.goals.length}개</a></small></h2>
     ${goals.length?goals.map(goalRow).join(''):'<div class="empty">목표를 하나 적어 보세요.</div>'}</section>`;
 }
@@ -425,9 +425,9 @@ function renderStock(){
   <div class="seg l" id="stockSeg"><button data-s="hold" aria-pressed="${stockView==='hold'}">보유 종목</button><button data-s="month" aria-pressed="${stockView==='month'}">월별 표</button><button data-s="log" aria-pressed="${stockView==='log'}">매수 기록</button></div>
   <section>${stockView==='hold'?`
     <div class="scroll"><table><thead><tr><th>종목</th><th class="n">현재가<span class="hide-s"> (오늘)</span></th><th class="n hide-s">평균가</th><th class="n">평가액</th><th class="n">수익</th></tr></thead><tbody>
-    ${h.map(x=>`<tr><td>${esc(x.name)}<span class="sub">${esc(+x.qty.toFixed(4))}주${x.live?'':' · 직접 입력가'}</span></td><td class="n">${esc(money(x,x.p))}<span class="sub ${cls(x.day)}">${esc(pct(x.day))}</span></td><td class="n hide-s">${esc(money(x,x.avg))}</td><td class="n">${esc(Math.round(x.v).toLocaleString('ko-KR'))}</td><td class="n ${cls(x.pl)}">${esc(sgn(x.pl))}<span class="sub ${cls(x.pl)}">${esc(pct(x.cost?x.pl/x.cost:0))}</span></td></tr>`).join('')||'<tr><td colspan="5" class="empty">기록이 없어요.</td></tr>'}
+    ${h.map(x=>`<tr class="tap" data-hold="${esc(x.code)}"><td>${esc(x.name)}<span class="sub">${esc(+x.qty.toFixed(4))}주${x.live?'':' · 직접 입력가'}</span></td><td class="n">${esc(money(x,x.p))}<span class="sub ${cls(x.day)}">${esc(pct(x.day))}</span></td><td class="n hide-s">${esc(money(x,x.avg))}</td><td class="n">${esc(Math.round(x.v).toLocaleString('ko-KR'))}</td><td class="n ${cls(x.pl)}">${esc(sgn(x.pl))}<span class="sub ${cls(x.pl)}">${esc(pct(x.cost?x.pl/x.cost:0))}</span></td></tr>`).join('')||'<tr><td colspan="5" class="empty">기록이 없어요.</td></tr>'}
     </tbody></table></div>
-    <p class="foot">미국 주식은 오늘 환율 ${esc(fx.toLocaleString('ko-KR'))}원으로 계산해요. 시세는 낮 12시·밤 12시에 갱신돼요(무료 시세라 15~20분 늦을 수 있어요).</p>`
+    <p class="foot">종목을 누르면 수량·평단을 고치거나 지울 수 있어요. 미국 주식은 오늘 환율 ${esc(fx.toLocaleString('ko-KR'))}원으로 계산해요. 시세는 낮 12시·밤 12시에 갱신돼요(무료 시세라 15~20분 늦을 수 있어요).</p>`
   :stockView==='month'?`
     <div class="card"><h2 style="font-size:16px">최근 3개월 원금과 평가액</h2><div class="fig light" id="mFig"></div>
     <div class="legend"><span><i style="background:var(--or);opacity:.55"></i>지난달까지 원금</span><span><i style="background:var(--re);opacity:.6"></i>그달 매수</span><span><i style="background:var(--bl);opacity:.7"></i>평가액</span></div></div>
@@ -536,10 +536,10 @@ function wireDel(f,key,item,label){const b=f.querySelector('#del');if(!b)return;
 const acts=item=>`<div class="acts">${item?'<button type="button" class="btn warn" id="del">지우기</button>':'<button type="button" class="btn ghost" data-close>취소</button>'}<button class="btn">저장</button></div>`;
 
 async function loadStocks(){if(!M.stocks)M.stocks=await getJSON('data/stocks.json')||[];return M.stocks}
-function buyForm(item,mode){
-  const hold=mode==='hold';const b=item||{date:TODAY,qty:'',price:''};let pick=item?{code:b.code,name:b.name,mkt:b.mkt}:null;
-  const f=sheet(`<h3>${item?'기록 고치기':hold?'지금 가진 주식 넣기':'주식 매수·매도'}</h3>${hold?'<p class="foot">증권사 앱에 나오는 보유 수량과 평균 단가를 그대로 적으면 돼요.</p>':''}
-    <div class="chips" id="side" ${hold?'hidden':''}><button type="button" data-k="buy" aria-pressed="${!(b.qty<0)}">매수</button><button type="button" data-k="sell" aria-pressed="${b.qty<0}">매도</button></div>
+function buyForm(item,mode,pre){
+  const hold=mode==='hold',sell=mode==='sell';const b=item||{date:TODAY,qty:sell?-0:'',price:''};let pick=item?{code:b.code,name:b.name,mkt:b.mkt}:pre||null;
+  const f=sheet(`<h3>${item?'기록 고치기':hold?'지금 가진 주식 넣기':sell?esc(pre.name)+' 팔기':'주식 매수·매도'}</h3>${hold?'<p class="foot">증권사 앱에 나오는 보유 수량과 평균 단가를 그대로 적으면 돼요.</p>':''}
+    <div class="chips" id="side" ${hold?'hidden':''}><button type="button" data-k="buy" aria-pressed="${!(b.qty<0)&&!sell}">매수</button><button type="button" data-k="sell" aria-pressed="${b.qty<0||sell}">매도</button></div>
     <label class="f" for="q">종목 (이름·코드로 찾기)</label><input id="q" value="${esc(b.name||'')}" placeholder="예: 삼성전자, 엔비디아, TSLA"><div class="res" id="res" hidden></div>
     <div class="two"><div><label class="f" for="dt">${hold?'산 날짜 (모르면 오늘)':'날짜'}</label><input id="dt" type="date" value="${esc(b.date)}" max="${TODAY}" required></div><div><label class="f" for="qt">수량</label><input id="qt" type="number" step="any" min="0" inputmode="decimal" value="${esc(Math.abs(b.qty)||'')}" required></div></div>
     <label class="f" for="pr" id="prl">1주 가격</label><input id="pr" type="number" step="any" min="0" inputmode="decimal" value="${esc(b.price)}" required>
@@ -605,6 +605,25 @@ function goalForm(item){
   f.querySelectorAll('#kd button').forEach(b=>b.onclick=()=>{kind=b.dataset.k;f.querySelectorAll('#kd button').forEach(y=>y.setAttribute('aria-pressed',y===b));kx()});
   wireDel(f,'goals',item,'목표를');
 }
+/* 보유 종목 고치기: 수량·평단을 한 번에 바꾸면 그 종목 기록을 한 줄로 정리한다 */
+function holdEdit(code){
+  const x=book(TODAY).find(y=>y.code===code);if(!x)return;const recs=S.buys.filter(b=>b.code===code);
+  const us=isUS(x),avg=x.costN/x.qty;
+  const f=sheet(`<h3>${esc(x.name)} 고치기</h3><p class="foot">증권사 앱에 나오는 지금 보유 수량과 평균 단가를 적으면 돼요.</p>
+    <div class="two"><div><label class="f" for="hq">보유 수량</label><input id="hq" type="number" step="any" min="0" inputmode="decimal" value="${esc(+x.qty.toFixed(6))}" required></div>
+    <div><label class="f" for="hp">평균 단가 (${us?'달러':'원'})</label><input id="hp" type="number" step="any" min="0" inputmode="decimal" value="${esc(+avg.toFixed(us?4:0))}" required></div></div>
+    ${recs.length>1?`<p class="foot">지금 이 종목 기록이 ${recs.length}줄이에요. 저장하면 한 줄로 합쳐요. 하나씩 고치려면 주식 탭의 '매수 기록'을 쓰세요.</p>`:''}
+    <button type="button" class="btn ghost" id="hsell" style="width:100%;margin-top:14px">팔았어요 (매도 기록하기)</button>
+    <div class="acts"><button type="button" class="btn warn" id="hdel">종목 지우기</button><button class="btn">저장</button></div>`,f=>{
+      const q=Number(f.hq.value),pr=Number(f.hp.value);if(!(q>0)||!(pr>0)){toast('수량과 평단을 확인해 주세요');return false}
+      const first=recs.map(b=>b.date).sort()[0]||TODAY;const old=S.buys.slice();
+      S.buys=S.buys.filter(b=>b.code!==code);S.buys.push({id:uid(),code,name:x.name,mkt:x.mkt,date:first,qty:q,price:pr,init:true});
+      setTimeout(()=>toast(x.name+' 고쳤어요',()=>{S.buys=old}),50);
+    });
+  f.querySelector('#hsell').onclick=()=>buyForm(null,'sell',{code,name:x.name,mkt:x.mkt});
+  f.querySelector('#hdel').onclick=()=>{if(!f.querySelector('#hdel').dataset.sure){f.querySelector('#hdel').dataset.sure=1;f.querySelector('#hdel').textContent='한 번 더 누르면 지워져요';return}
+    const old=S.buys.slice();S.buys=S.buys.filter(b=>b.code!==code);$('#sheet').hidden=true;commit();toast(x.name+' 지웠어요',()=>{S.buys=old})};
+}
 function recurForm(item){
   const r=item||{kind:'out',cat:'주거·통신',amt:'',memo:'',day:Number(TODAY.slice(8))};let kind=r.kind,cat=r.cat;
   const f=sheet(`<h3>매달 자동 ${item?'고치기':'추가'}</h3>
@@ -631,8 +650,9 @@ function otherForm(item){
 
 /* ---------- 이벤트 ---------- */
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-go],[data-add],[data-edit],[data-inc],[data-chk],[data-m],[data-s],[data-v],[data-r],#clearSample,#askSms,#askNoti,#rescan,#importMonth,#startDone,#startSample,#toSet,#exp,#copy,#paste,#wipe');if(!t)return;
-  if(t.dataset.go){e.preventDefault();go(t.dataset.go)}
+  const t=e.target.closest('[data-hold],[data-go],[data-add],[data-edit],[data-inc],[data-chk],[data-m],[data-s],[data-v],[data-r],#clearSample,#askSms,#askNoti,#rescan,#importMonth,#startDone,#startSample,#toSet,#exp,#copy,#paste,#wipe');if(!t)return;
+  if(t.dataset.hold)holdEdit(t.dataset.hold);
+  else if(t.dataset.go){e.preventDefault();go(t.dataset.go)}
   else if(t.dataset.v&&t.closest('#tabs'))go(t.dataset.v);
   else if(t.dataset.add==='hold')buyForm(null,'hold');
   else if(t.dataset.add)({buy:buyForm,tx:txForm,goal:goalForm,other:otherForm,recur:recurForm})[t.dataset.add]();
