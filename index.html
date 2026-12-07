@@ -689,6 +689,8 @@ async function boot(){
   render();
 }
 boot();
+/* 방문자 수만 센다(GoatCounter, 쿠키·기록 내용 전송 없음). 안드로이드 앱 안에서는 path로 구분 */
+if(location.hostname.endsWith('github.io')){window.goatcounter={path:p=>(window.LifeNoteNative?'/app':'/web')+p};const g=document.createElement('script');g.async=true;g.dataset.goatcounter='https://dydgus4263.goatcounter.com/count';g.src='//gc.zgo.at/count.js';document.head.appendChild(g)}
 if('serviceWorker' in navigator&&location.hostname.endsWith('github.io'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
