@@ -301,10 +301,11 @@ function valueOn(date){
 const othersSum=()=>S.others.reduce((s,o)=>s+Number(o.amt||0),0);
 function todayChange(){
   const h=book(TODAY);let now=0,prev=0;
-  const fx=nowPrice('USDKRW')||1350,fxp=(M.latest&&M.latest.p.USDKRW?M.latest.p.USDKRW[1]:fx);
+  const Y=addDays(TODAY,-1),fx=nowPrice('USDKRW')||1350,fxp=closeOn('USDKRW',Y)||(M.latest&&M.latest.p.USDKRW?M.latest.p.USDKRW[1]:fx);
+  // 어제 자산 = 어제 낮 12시 시세로 기록한 값(없으면 전일 종가)
   // 처음 넣은 보유 주식은 어제도 가지고 있던 것으로 본다(넣은 날 수익이 하루 변화로 잡히지 않게)
   const qy={};S.buys.filter(b=>b.date<TODAY||b.init).forEach(b=>qy[b.code]=(qy[b.code]||0)+b.qty);
-  h.forEach(x=>{const p=M.latest&&M.latest.p[x.code];const cur=priceOn(x,TODAY);const pv=p?p[1]:cur;now+=x.qty*cur*(isUS(x)?fx:1);prev+=(qy[x.code]||0)*pv*(isUS(x)?fxp:1)});
+  h.forEach(x=>{const p=M.latest&&M.latest.p[x.code];const cur=priceOn(x,TODAY);const pv=closeOn(x.code,Y)??(p?p[1]:cur);now+=x.qty*cur*(isUS(x)?fx:1);prev+=(qy[x.code]||0)*pv*(isUS(x)?fxp:1)});
   const buysToday=S.buys.filter(b=>b.date===TODAY&&!b.init).reduce((s,b)=>s+b.qty*b.price*(isUS(b)?fx:1),0);
   const d=now-prev-buysToday;return {d,r:prev?d/prev:0,now};
 }

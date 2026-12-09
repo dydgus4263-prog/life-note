@@ -72,6 +72,7 @@ def closes(resp):
     return m
 now = dt.datetime.now(KST)
 target = (now - dt.timedelta(hours=2)).date().isoformat()   # 밤 12시 실행이면 방금 끝난 날짜
+# 하루 기록값은 낮 12시 시세(사용자 결정 2026-12-09): 낮 실행이 오늘 칸을 채우고, 밤 실행은 빈 날만 종가로 메운다
 allsyms = list(back.keys())
 res = spark(allsyms, '3mo' if mode == 'bootstrap' else '5d', '1d')
 # latest
@@ -95,12 +96,12 @@ for ys, r in res.items():
     row = table.setdefault(back[ys], {})
     for d, c in closes(r).items():
         if d < target and row.get(d) is None: row[d] = c
-    if mode == 'midnight' and back[ys] in latest['p']: row[target] = latest['p'][back[ys]][0]
-for c, v in coin.items():   # 업비트 일봉은 오전 9시에 끊긴다 → 그날 마감값으로 쓰고, 밤 12시 실행이면 자정 값으로 덮는다
+    if mode == 'noon' and back[ys] in latest['p']: row[target] = latest['p'][back[ys]][0]
+for c, v in coin.items():   # 빈 날은 업비트 일봉(오전 9시 마감) 값, 낮 12시 실행이면 그 시각 값
     row = table.setdefault(c, {})
     for d, x in v['d'].items():
         if d < target and row.get(d) is None: row[d] = x
-    if mode == 'midnight': row[target] = v['p']
+    if mode == 'noon': row[target] = v['p']
 dates = sorted({d for row in table.values() for d, v in row.items() if v is not None})[-62:]
 wr('daily.json', {'d': dates, 'c': {k: [row.get(d) for d in dates] for k, row in table.items() if any(row.get(d) is not None for d in dates)}})
 # monthly (월말 값)
