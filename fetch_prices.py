@@ -12,8 +12,39 @@ def rd(n, default):
 def wr(n, obj):
     json.dump(obj, open(os.path.join(D, n), 'w'), ensure_ascii=False, separators=(',', ':'))
 stocks = rd('stocks.json', [])
+# ---- 코인: 업비트 원화 마켓 (코드 'KRW-BTC', 시장 'CC') ----
+def upbit(path):
+    for attempt in range(4):
+        try:
+            r = urllib.request.Request('https://api.upbit.com/v1/' + path, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json'})
+            return json.load(urllib.request.urlopen(r, timeout=20))
+        except Exception as e:
+            err = e; time.sleep(1 + attempt * 2)
+    print('upbit fail', path, err); return None
+coin = {}   # code -> {'p','pc','d':{date:close},'m':{ym:close}}
+mk = upbit('market/all?isDetails=false')
+if mk:
+    mk = [m for m in mk if m['market'].startswith('KRW-')]
+    stocks = [r for r in stocks if r[2] != 'CC'] + [[m['market'], m['korean_name'], 'CC', 'C', m['market'][4:] + ' ' + m.get('english_name', '')] for m in mk]
+    wr('stocks.json', stocks)
+    have = rd('daily.json', {'c': {}})['c']; havem = {k for v in rd('monthly.json', {}).values() for k in v}
+    codes = [m['market'] for m in mk]
+    for i in range(0, len(codes), 100):
+        for t in upbit('ticker?markets=' + ','.join(codes[i:i + 100])) or []:
+            coin[t['market']] = {'p': t['trade_price'], 'pc': t['prev_closing_price'], 'd': {}, 'm': {}}
+    for c in codes:
+        if c not in coin: continue
+        n = 62 if (mode == 'bootstrap' or c not in have) else 4
+        for k in upbit(f'candles/days?market={c}&count={n}') or []:
+            coin[c]['d'][k['candle_date_time_kst'][:10]] = k['trade_price']
+        time.sleep(0.12)
+        if mode == 'bootstrap' or c not in havem:
+            for k in upbit(f'candles/months?market={c}&count=24') or []:
+                coin[c]['m'][k['candle_date_time_kst'][:7]] = k['trade_price']
+            time.sleep(0.12)
 ysym = {'USDKRW': 'KRW=X'}
 for code, name, mkt, typ, alias in stocks:
+    if mkt == 'CC': continue
     ysym[code] = code if mkt == 'US' else f'{code}.{mkt}'
 back = {v: k for k, v in ysym.items()}
 def spark(syms, rng, itv):
@@ -48,6 +79,7 @@ for ys, r in res.items():
     m = r['meta']; p = m.get('regularMarketPrice')
     if p is None: continue
     latest['p'][back[ys]] = [round(p, 4), round(m.get('chartPreviousClose') or p, 4) if mode != 'bootstrap' else round(p, 4)]
+for c, v in coin.items(): latest['p'][c] = [v['p'], v['pc']]
 # 정확한 '전일 종가'는 5d 종가의 마지막 이전 값
 for ys, r in res.items():
     c = closes(r); ks = sorted(c)
@@ -63,6 +95,11 @@ for ys, r in res.items():
     for d, c in closes(r).items():
         if d < target and row.get(d) is None: row[d] = c
     if mode == 'midnight' and back[ys] in latest['p']: row[target] = latest['p'][back[ys]][0]
+for c, v in coin.items():   # 업비트 일봉은 오전 9시에 끊긴다 → 그날 마감값으로 쓰고, 밤 12시 실행이면 자정 값으로 덮는다
+    row = table.setdefault(c, {})
+    for d, x in v['d'].items():
+        if d < target and row.get(d) is None: row[d] = x
+    if mode == 'midnight': row[target] = v['p']
 dates = sorted({d for row in table.values() for d, v in row.items() if v is not None})[-62:]
 wr('daily.json', {'d': dates, 'c': {k: [row.get(d) for d in dates] for k, row in table.items() if any(row.get(d) is not None for d in dates)}})
 # monthly (월말 값)
@@ -72,8 +109,12 @@ if mode == 'bootstrap':
         q = (r.get('indicators', {}).get('quote') or [{}])[0].get('close') or []
         for t, c in zip(r.get('timestamp') or [], q):   # 월봉 타임스탬프는 월초 → UTC+12h로 그 달을 잡는다
             if c is not None: monthly.setdefault(dt.datetime.fromtimestamp(t + 43200, dt.timezone.utc).strftime('%Y-%m'), {})[back[ys]] = round(c, 4)
+for c, v in coin.items():
+    for ym, x in v['m'].items():
+        if ym < now.date().isoformat()[:7]: monthly.setdefault(ym, {}).setdefault(c, x)
 mon = target[:7] if mode == 'midnight' else now.date().isoformat()[:7]
 for k, v in latest['p'].items(): monthly.setdefault(mon, {})[k] = v[0]
 wr('monthly.json', dict(sorted(monthly.items())[-36:]))
 wr('latest.json', latest)
+print(f'coins={len(coin)}')
 print(f'mode={mode} target={target} got={len(latest["p"])}/{len(allsyms)} days={len(dates)} months={len(monthly)}')
