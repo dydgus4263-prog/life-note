@@ -25,13 +25,14 @@ coin = {}   # code -> {'p','pc','d':{date:close},'m':{ym:close}}
 mk = upbit('market/all?isDetails=false')
 if mk:
     mk = [m for m in mk if m['market'].startswith('KRW-')]
-    stocks = [r for r in stocks if r[2] != 'CC'] + [[m['market'], m['korean_name'], 'CC', 'C', m['market'][4:] + ' ' + m.get('english_name', '')] for m in mk]
-    wr('stocks.json', stocks)
     have = rd('daily.json', {'c': {}})['c']; havem = {k for v in rd('monthly.json', {}).values() for k in v}
     codes = [m['market'] for m in mk]
     for i in range(0, len(codes), 100):
         for t in upbit('ticker?markets=' + ','.join(codes[i:i + 100])) or []:
-            coin[t['market']] = {'p': t['trade_price'], 'pc': t['prev_closing_price'], 'd': {}, 'm': {}}
+            coin[t['market']] = {'p': t['trade_price'], 'pc': t['prev_closing_price'], 'v': t.get('acc_trade_price_24h') or 0, 'd': {}, 'm': {}}
+    mk.sort(key=lambda m: -coin.get(m['market'], {}).get('v', 0))   # 거래 많은 코인부터 검색되게
+    stocks = [r for r in stocks if r[2] != 'CC'] + [[m['market'], m['korean_name'], 'CC', 'C', m['market'][4:] + ' ' + m.get('english_name', '')] for m in mk]
+    wr('stocks.json', stocks)
     for c in codes:
         if c not in coin: continue
         n = 62 if (mode == 'bootstrap' or c not in have) else 4
