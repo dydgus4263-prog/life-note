@@ -105,7 +105,7 @@ textarea{min-height:120px;font-size:13px}
 <div id="app">
   <header class="band">
     <div class="wrap">
-      <div class="bar"><h1>인생관리</h1><button class="ico" id="toSet">백업·설정</button></div>
+      <div class="bar"><h1>인생관리</h1><div class="row"><button class="ico" id="toCard">수익 인증</button><button class="ico" id="toSet">백업·설정</button></div></div>
       <div class="lbl" id="bandLbl">총자산</div>
       <div class="big" id="bandBig">불러오는 중</div>
       <div class="chg" id="bandChg"></div>
@@ -383,6 +383,75 @@ function renderBand(){
   $('#sampleNote').innerHTML=(typeof updBanner==='function'?updBanner():'')+(S.sample?`<div class="note"><span>지금 보이는 건 예시 기록이에요. 써 보고 지우면 빈 상태로 시작해요.</span><button id="clearSample">예시 지우기</button></div>`:'');
 }
 
+/* ---------- 수익 인증 카드: 1080×1350 이미지 ---------- */
+const SITE='dydgus4263-prog.github.io/life-note';
+function periodStat(per){
+  const now=valueOn(TODAY);
+  if(per==='day'){const tc=todayChange();return {r:tc.r,d:tc.d,lbl:'오늘 수익률'}}
+  if(per==='month'){const pe=addDays(TODAY.slice(0,8)+'01',-1),a=valueOn(pe);const d=(now.v-now.c)-(a.v-a.c),base=a.v+Math.max(0,now.c-a.c);return {r:base?d/base:0,d,lbl:Number(TODAY.slice(5,7))+'월 수익률'}}
+  const d=now.v-now.c;return {r:now.c?d/now.c:0,d,lbl:'총 수익률'};
+}
+function cardSeries(per){
+  if(per==='all')return monthRows().map(x=>x.v-x.c);
+  const n=per==='month'?Math.max(7,Number(TODAY.slice(8))):30;
+  return dailySeries(n).map(p=>p.v-p.c);   // 투자금 넣은 날 튀지 않게 '수익' 곡선을 그린다
+}
+async function drawCard(cv,o){
+  try{await Promise.all(['800 100px "Inter Tight"','700 40px "IBM Plex Sans KR"','500 30px "IBM Plex Sans KR"'].map(f=>document.fonts.load(f)))}catch(e){}
+  const W=1080,H=1350,x=cv.getContext('2d');cv.width=W;cv.height=H;
+  const st=periodStat(o.per),up=st.d>=0,UP='#ff8f8f',DN='#9cc0ff',col=Math.abs(st.r)<5e-5?'#ffffff':up?UP:DN;
+  const K='"IBM Plex Sans KR",sans-serif',N='"Inter Tight","IBM Plex Sans KR",sans-serif';
+  const g=x.createLinearGradient(0,0,0,H);g.addColorStop(0,'#00594c');g.addColorStop(1,'#00332c');x.fillStyle=g;x.fillRect(0,0,W,H);
+  x.textBaseline='alphabetic';
+  x.fillStyle='#e6f5c8';x.font='700 40px '+K;x.fillText('인생관리',72,120);
+  x.fillStyle='rgba(230,245,200,.75)';x.font='500 32px '+K;x.textAlign='right';x.fillText(TODAY.replace(/-/g,'.'),W-72,120);x.textAlign='left';
+  x.fillStyle='rgba(255,255,255,.85)';x.font='500 44px '+K;x.fillText(st.lbl,72,250);
+  x.fillStyle=col;let fs=190;x.font=`800 ${fs}px ${N}`;const ptxt=pct(st.r);while(x.measureText(ptxt).width>W-144&&fs>90){fs-=10;x.font=`800 ${fs}px ${N}`}
+  x.fillText(ptxt,64,250+fs*0.95);let y=250+fs*0.95;
+  if(o.amt){x.font='700 56px '+N;x.fillText(sgn(st.d)+'원',72,y+90);y+=90;
+    x.fillStyle='rgba(255,255,255,.7)';x.font='500 34px '+K;x.fillText('총자산 '+short(valueOn(TODAY).v+othersSum())+'원',72,y+60);y+=60}
+  // 수익 곡선
+  const s=cardSeries(o.per),cx0=72,cw=W-144,cy0=y+60,nh=o.hold?Math.min(3,book(TODAY).length):0,ch=Math.max(160,Math.min(460,1130-nh*76-(nh?30:0)-cy0-70));
+  if(s.length>1){let lo=Math.min(0,...s),hi=Math.max(0,...s);if(hi-lo<1){hi+=1;lo-=1}const pad=(hi-lo)*.1;lo-=pad;hi+=pad;
+    const px=i=>cx0+cw*i/(s.length-1),py=v=>cy0+ch*(1-(v-lo)/(hi-lo));
+    x.strokeStyle='rgba(255,255,255,.25)';x.setLineDash([8,8]);x.lineWidth=2;x.beginPath();x.moveTo(cx0,py(0));x.lineTo(cx0+cw,py(0));x.stroke();x.setLineDash([]);
+    const gr=x.createLinearGradient(0,cy0,0,cy0+ch);gr.addColorStop(0,'rgba(230,245,200,.45)');gr.addColorStop(1,'rgba(230,245,200,0)');
+    x.beginPath();s.forEach((v,i)=>i?x.lineTo(px(i),py(v)):x.moveTo(px(i),py(v)));x.lineTo(px(s.length-1),cy0+ch);x.lineTo(cx0,cy0+ch);x.closePath();x.fillStyle=gr;x.fill();
+    x.beginPath();s.forEach((v,i)=>i?x.lineTo(px(i),py(v)):x.moveTo(px(i),py(v)));x.strokeStyle='#fff';x.lineWidth=6;x.lineJoin='round';x.stroke();
+    x.beginPath();x.arc(px(s.length-1),py(s[s.length-1]),12,0,7);x.fillStyle='#fff';x.fill();
+    x.fillStyle='rgba(255,255,255,.6)';x.font='500 28px '+K;x.fillText(o.per==='all'?'월별 수익':o.per==='month'?'이번 달 수익':'최근 30일 수익',cx0,cy0+ch+44);
+  }
+  y=cy0+ch+70;
+  // 상위 종목
+  if(o.hold){const fx=nowPrice('USDKRW')||1350;const h=book(TODAY).map(z=>{const p=priceOn(z,TODAY),v=z.qty*p*(isUS(z)?fx:1),lp=M.latest&&M.latest.p[z.code];return {n:z.name,v,r:o.per==='day'?(lp?(lp[0]-lp[1])/lp[1]:0):(z.cost?(v-z.cost)/z.cost:0)}}).sort((a,b)=>b.v-a.v).slice(0,3);
+    h.forEach((z,i)=>{const yy=y+30+i*76;x.fillStyle='rgba(255,255,255,.08)';x.beginPath();x.roundRect(72,yy-48,W-144,64,14);x.fill();
+      x.fillStyle='#fff';x.font='500 34px '+K;let nm=z.n;while(x.measureText(nm).width>W-480&&nm.length>2)nm=nm.slice(0,-1);if(nm!==z.n)nm+='…';x.fillText(nm,96,yy-4);
+      x.textAlign='right';x.fillStyle=z.r>0?UP:z.r<0?DN:'#fff';x.font='700 36px '+N;x.fillText(pct(z.r),W-96,yy-4);x.textAlign='left'});
+  }
+  // 하단: 앱 홍보
+  x.fillStyle='rgba(230,245,200,.95)';x.font='700 34px '+K;x.fillText('주식·코인·가계부 한 곳에서, 무료·광고 없음',72,H-118);
+  x.fillStyle='rgba(255,255,255,.6)';x.font='500 30px '+N;x.fillText(SITE,72,H-70);
+}
+function cardForm(){
+  const o={per:'month',amt:false,hold:true};
+  const f=sheet(`<h3>수익 인증 카드</h3>
+    <div class="chips" id="cper"><button type="button" data-k="day">오늘</button><button type="button" data-k="month" aria-pressed="true">이번 달</button><button type="button" data-k="all">전체</button></div>
+    <div class="chips" style="margin-top:8px"><button type="button" id="camt" aria-pressed="false">금액 보이기</button><button type="button" id="chold" aria-pressed="true">종목 보이기</button></div>
+    <canvas id="cv" style="width:100%;max-width:360px;display:block;margin:14px auto 0;border-radius:14px;aspect-ratio:4/5"></canvas>
+    <p class="foot" style="text-align:center">금액은 기본으로 숨겨요. 수익률만 보여 줘요.</p>
+    <div class="acts"><button type="button" class="btn ghost" data-close>닫기</button><button type="button" class="btn" id="cshare">공유·저장</button></div>`,()=>false);
+  const cv=f.querySelector('#cv'),re=()=>drawCard(cv,o);re();
+  f.querySelectorAll('#cper button').forEach(b=>b.onclick=()=>{o.per=b.dataset.k;f.querySelectorAll('#cper button').forEach(y=>y.setAttribute('aria-pressed',y===b));re()});
+  [['#camt','amt'],['#chold','hold']].forEach(([id,k])=>{const b=f.querySelector(id);b.onclick=()=>{o[k]=!o[k];b.setAttribute('aria-pressed',o[k]);re()}});
+  f.querySelector('#cshare').onclick=async()=>{
+    const url=cv.toDataURL('image/png'),name='인생관리-수익-'+TODAY+'.png',N=window.LifeNoteNative;
+    if(N&&typeof N.shareImage==='function'){N.shareImage(url.split(',')[1],name);return}
+    if(N){toast('앱을 새 버전으로 업데이트하면 바로 공유돼요');return}
+    try{const blob=await (await fetch(url)).blob(),file=new File([blob],name,{type:'image/png'});
+      if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],text:'인생관리로 기록한 내 수익 · https://'+SITE+'/'});return}}catch(e){if(e&&e.name==='AbortError')return}
+    const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();toast('이미지를 저장했어요');
+  };
+}
 /* ---------- 홈 ---------- */
 function monthSum(m){let i=0,o=0;S.tx.filter(t=>t.date.startsWith(m)).forEach(t=>t.kind==='in'?i+=t.amt:o+=t.amt);return {i,o}}
 function goalProg(g){
@@ -526,6 +595,7 @@ let toastT;
 function toast(msg,undo){const t=$('#toast');t.innerHTML=esc(msg)+(undo?'<button id="undo">되돌리기</button>':'');t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,5000);if(undo)$('#undo').onclick=()=>{undo();t.hidden=true;commit()}}
 
 /* ---------- 입력 시트 ---------- */
+window.toastMsg=m=>toast(m);
 function sheet(html,onSubmit){
   const sh=$('#sheet');sh.innerHTML=`<form id="f" autocomplete="off">${html}</form>`;sh.hidden=false;
   const f=$('#f');f.onsubmit=e=>{e.preventDefault();if(onSubmit(f)!==false){sh.hidden=true;commit()}};
@@ -651,7 +721,7 @@ function otherForm(item){
 
 /* ---------- 이벤트 ---------- */
 document.addEventListener('click',e=>{
-  const t=e.target.closest('[data-hold],[data-go],[data-add],[data-edit],[data-inc],[data-chk],[data-m],[data-s],[data-v],[data-r],#clearSample,#askSms,#askNoti,#rescan,#importMonth,#startDone,#startSample,#toSet,#exp,#copy,#paste,#wipe');if(!t)return;
+  const t=e.target.closest('[data-hold],[data-go],[data-add],[data-edit],[data-inc],[data-chk],[data-m],[data-s],[data-v],[data-r],#clearSample,#askSms,#askNoti,#rescan,#importMonth,#startDone,#startSample,#toSet,#toCard,#exp,#copy,#paste,#wipe');if(!t)return;
   if(t.dataset.hold)holdEdit(t.dataset.hold);
   else if(t.dataset.go){e.preventDefault();go(t.dataset.go)}
   else if(t.dataset.v&&t.closest('#tabs'))go(t.dataset.v);
@@ -671,6 +741,7 @@ document.addEventListener('click',e=>{
   else if(t.dataset.r){range=t.dataset.r;document.querySelectorAll('#rangeSeg button').forEach(b=>b.setAttribute('aria-pressed',b===t));if(range==='m'&&!M.monthly)loadMonthly();else renderBand()}
   else if(t.id==='clearSample'){const old=S;S=fresh();commit();toast('예시를 지웠어요',()=>{S=old})}
   else if(t.id==='toSet')go('set');
+  else if(t.id==='toCard'){if(!S.buys.length){toast('보유 주식을 먼저 넣어 주세요');return}cardForm()}
   else if(t.id==='exp'){const blob=new Blob([JSON.stringify(S,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='인생관리-백업-'+TODAY+'.json';document.body.appendChild(a);a.click();a.remove();toast('백업 파일을 받았어요. 안 받아지면 아래 글자 복사를 쓰세요')}
   else if(t.id==='copy'){navigator.clipboard?.writeText(JSON.stringify(S)).then(()=>toast('복사했어요'),()=>{$('#dump').select();toast('글자를 길게 눌러 복사하세요')})}
   else if(t.id==='paste'){try{const x=JSON.parse($('#dump').value);if(!x.buys)throw 0;const old=S;S=x;S.sample=false;commit();toast('불러왔어요',()=>{S=old})}catch(err){toast('백업 내용이 올바르지 않아요')}}

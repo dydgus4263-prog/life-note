@@ -162,7 +162,67 @@ public class MainActivity extends Activity {
         return b.toString();
     }
 
+    static final int PICK_OCR = 7;
+    @Override protected void onActivityResult(int rc, int res, Intent data) {
+        super.onActivityResult(rc, res, data);
+        if (rc != PICK_OCR) return;
+        if (res != RESULT_OK || data == null || data.getData() == null) { js("window.lifeNoteOcr&&window.lifeNoteOcr(null)"); return; }
+        try {
+            com.google.mlkit.vision.common.InputImage img = com.google.mlkit.vision.common.InputImage.fromFilePath(this, data.getData());
+            final int iw = img.getWidth(), ih = img.getHeight();
+            com.google.mlkit.vision.text.TextRecognition.getClient(new com.google.mlkit.vision.text.korean.KoreanTextRecognizerOptions.Builder().build())
+                .process(img)
+                .addOnSuccessListener(t -> {
+                    org.json.JSONArray a = new org.json.JSONArray();
+                    for (com.google.mlkit.vision.text.Text.TextBlock bl : t.getTextBlocks())
+                        for (com.google.mlkit.vision.text.Text.Line ln : bl.getLines()) {
+                            android.graphics.Rect r = ln.getBoundingBox();
+                            if (r == null) continue;
+                            try { a.put(new org.json.JSONObject().put("t", ln.getText()).put("x", r.left).put("y", r.top).put("w", r.width()).put("h", r.height())); } catch (Exception ignored) { }
+                        }
+                    String o = "{\"w\":" + iw + ",\"h\":" + ih + ",\"lines\":" + a + "}";
+                    js("window.lifeNoteOcr&&window.lifeNoteOcr(" + org.json.JSONObject.quote(o) + ")");
+                })
+                .addOnFailureListener(e -> js("window.lifeNoteOcr&&window.lifeNoteOcr(null)"));
+        } catch (Exception e) { js("window.lifeNoteOcr&&window.lifeNoteOcr(null)"); }
+    }
+    void js(String code) { runOnUiThread(() -> { if (w != null) w.evaluateJavascript(code, null); }); }
+
+    /** 카드 이미지를 갤러리(사진/인생관리)에 저장하고 공유 창을 띄운다 */
+    void shareImage(String b64, String name) {
+        byte[] png = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+        boolean saved = false;
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            try {
+                android.content.ContentValues v = new android.content.ContentValues();
+                v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name);
+                v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+                v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/인생관리");
+                Uri u = getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+                try (java.io.OutputStream o = getContentResolver().openOutputStream(u)) { o.write(png); }
+                saved = true;
+            } catch (Exception ignored) { }
+        }
+        try {
+            java.io.File dir = new java.io.File(getCacheDir(), "share"); dir.mkdirs();
+            java.io.File f = new java.io.File(dir, "card.png");
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(f)) { o.write(png); }
+            Uri u = androidx.core.content.FileProvider.getUriForFile(this, "io.github.dydgus4263.lifenote.files", f);
+            Intent i = new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, u)
+                .putExtra(Intent.EXTRA_TEXT, "인생관리로 기록한 내 수익 · " + URL).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(i, "수익 인증 카드 공유"));
+        } catch (Exception ignored) { }
+        if (saved) js("window.toastMsg&&window.toastMsg('갤러리 사진/인생관리에 저장했어요')");
+    }
+
     class Bridge {
+        @JavascriptInterface public void shareImage(String b64, String name) { runOnUiThread(() -> MainActivity.this.shareImage(b64, name)); }
+        @JavascriptInterface public void pickOcr() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+                startActivityForResult(Intent.createChooser(i, "증권앱 캡처 고르기"), PICK_OCR);
+            });
+        }
         @JavascriptInterface public int version() {
             try { return (int) getPackageManager().getPackageInfo(getPackageName(), 0).getLongVersionCode(); } catch (Exception e) { return 0; }
         }

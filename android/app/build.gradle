@@ -17,3 +17,7 @@ android {
     buildTypes { release { minifyEnabled false; signingConfig signingConfigs.test } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
+dependencies {
+    implementation 'androidx.core:core:1.13.1'                              // 이미지 공유용 FileProvider
+    implementation 'com.google.mlkit:text-recognition-korean:16.0.1'       // 증권앱 캡처 글자 읽기(기기 안에서, 무료)
+}
