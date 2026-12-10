@@ -842,8 +842,10 @@ async function liveTick(){
   if(h.some(isUS))ys['KRW=X']='USDKRW';
   const set=(code,p)=>{if(!(p>0))return;const o=M.latest.p[code];M.latest.p[code]=[p,o?o[1]:p];got++};
   const ks=Object.keys(ys);
-  for(let i=0;i<ks.length;i+=20){try{const j=await getText('https://query1.finance.yahoo.com/v7/finance/spark?symbols='+encodeURIComponent(ks.slice(i,i+20).join(',')).replace(/%2C/g,',')+'&range=1d&interval=1d');
-    (j.spark&&j.spark.result||[]).forEach(r=>{const m=r.response&&r.response[0]&&r.response[0].meta;if(m)set(ys[r.symbol],m.regularMarketPrice)})}catch(e){}}
+  // 1분봉 차트의 마지막 값: 미국 주식은 프리마켓·애프터마켓 가격까지 반영된다(정규장 종가만 주는 spark로는 장 밖에서 안 바뀜)
+  await Promise.all(ks.map(async k=>{try{const r=(await getText('https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(k)+'?range=1d&interval=1m&includePrePost=true')).chart.result[0];
+    const c=(r.indicators.quote[0]||{}).close||[];let p=null;for(let i=c.length-1;i>=0;i--)if(c[i]!=null){p=c[i];break}
+    set(ys[k],p??r.meta.regularMarketPrice)}catch(e){}}));
   if(cc.length){try{(await getText('https://api.upbit.com/v1/ticker?markets='+cc.join(','))).forEach(t=>set(t.market,t.trade_price))}catch(e){}}
   if(got){liveAt=new Date();render()}
 }
