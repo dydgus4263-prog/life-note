@@ -216,6 +216,17 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
+        /** 실시간 시세: 웹 화면은 다른 사이트(야후·업비트)를 직접 못 부르니 앱이 대신 받아 준다. 시세 주소만 허용 */
+        @JavascriptInterface public String fetch(String url) {
+            try {
+                String h = Uri.parse(url).getHost();
+                if (h == null || !(h.endsWith("finance.yahoo.com") || h.equals("api.upbit.com"))) return "";
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                c.setConnectTimeout(8000); c.setReadTimeout(8000);
+                c.setRequestProperty("User-Agent", "Mozilla/5.0"); c.setRequestProperty("Accept", "application/json");
+                try (java.io.InputStream in = c.getInputStream()) { return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8); }
+            } catch (Exception e) { return ""; }
+        }
         @JavascriptInterface public void shareImage(String b64, String name) { runOnUiThread(() -> MainActivity.this.shareImage(b64, name)); }
         @JavascriptInterface public void pickOcr() {
             runOnUiThread(() -> {

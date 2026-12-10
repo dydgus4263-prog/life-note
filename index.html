@@ -375,7 +375,7 @@ function renderBand(){
   $('#bandBig').textContent=won(tot);
   $('#bandLbl').textContent='총자산 · 주식 '+short(st.v)+' + 현금·예금 '+short(othersSum());
   $('#bandChg').innerHTML=`주식 어제보다 <b>${esc(sgn(tc.d))}원 (${esc(pct(tc.r))})</b> · 수익 ${esc(sgn(st.v-st.c))}원`;
-  $('#priceAt').textContent=M.latest?'시세 '+M.latest.t.slice(5,16).replace('T',' ')+' 기준':'시세 파일 없음 · 직접 입력가 사용';
+  $('#priceAt').textContent=liveAt?'실시간 '+pad(liveAt.getHours())+':'+pad(liveAt.getMinutes())+' 기준':M.latest?'시세 '+M.latest.t.slice(5,16).replace('T',' ')+' 기준':'시세 파일 없음 · 직접 입력가 사용';
   const el=$('#bandFig');
   if(!S.buys.length){if(el._ro){el._ro.disconnect();el._ro=null}el.innerHTML='<div style="display:grid;place-items:center;height:100%;color:var(--lime);font-size:15px;text-align:center">보유 주식을 넣으면 여기에 매일의 자산 그래프가 그려져요</div>';}
   else   if(range==='30'){lineChart(el,dailySeries(30),{id:'b',ink:'#ffffff',mute:'#b7d3c9',fill:'#e6f5c8'})}
@@ -572,7 +572,7 @@ function renderStock(){
     <div class="scroll"><table><thead><tr><th>종목</th><th class="n">현재가<span class="hide-s"> (오늘)</span></th><th class="n hide-s">평균가</th><th class="n">평가액</th><th class="n">수익</th></tr></thead><tbody>
     ${h.map(x=>`<tr class="tap" data-hold="${esc(x.code)}"><td>${esc(x.name)}<span class="sub">${esc(qtyS(x))}${x.live?'':' · 직접 입력가'}</span></td><td class="n">${esc(money(x,x.p))}<span class="sub ${cls(x.day)}">${esc(pct(x.day))}</span></td><td class="n hide-s">${esc(money(x,x.avg))}</td><td class="n">${esc(Math.round(x.v).toLocaleString('ko-KR'))}</td><td class="n ${cls(x.pl)}">${esc(sgn(x.pl))}<span class="sub ${cls(x.pl)}">${esc(pct(x.cost?x.pl/x.cost:0))}</span></td></tr>`).join('')||'<tr><td colspan="5" class="empty">기록이 없어요.</td></tr>'}
     </tbody></table></div>
-    <p class="foot">종목을 누르면 수량·평단을 고치거나 지울 수 있어요. 미국 주식은 오늘 환율 ${esc(fx.toLocaleString('ko-KR'))}원으로 계산해요. 코인은 업비트 원화 시세예요. 시세는 낮 12시·밤 12시에 갱신돼요(무료 시세라 15~20분 늦을 수 있어요).</p>`
+    <p class="foot">종목을 누르면 수량·평단을 고치거나 지울 수 있어요. 미국 주식은 오늘 환율 ${esc(fx.toLocaleString('ko-KR'))}원으로 계산해요. 코인은 업비트 원화 시세예요. 앱이 열려 있으면 보유 종목 시세를 1분마다 새로 받아요(무료 시세라 국내 주식은 최대 20분 늦을 수 있어요). 하루 기록은 낮 12시 값이에요.</p>`
   :stockView==='month'?`
     <div class="card"><h2 style="font-size:16px">최근 3개월 원금과 평가액</h2><div class="fig light" id="mFig"></div>
     <div class="legend"><span><i style="background:var(--or);opacity:.55"></i>지난달까지 원금</span><span><i style="background:var(--re);opacity:.6"></i>그달 매수</span><span><i style="background:var(--bl);opacity:.7"></i>평가액</span></div></div>
@@ -827,6 +827,28 @@ document.addEventListener('change',e=>{if(e.target.id!=='imp')return;const file=
 ['home','stock','book','goal'].forEach(v=>{if(location.hash==='#'+v)view=v});
 window.addEventListener('hashchange',()=>{const v=location.hash.slice(1);if(['home','stock','book','goal'].includes(v))go(v)});
 
+
+/* ---------- 실시간 시세: 앱이 보이는 동안 1분마다 보유 종목 현재가만 새로 받는다 (그래프·일별 기록은 그대로 낮 12시 기준) ---------- */
+let liveT=null,liveAt=null;
+async function getText(u){
+  const N=window.LifeNoteNative;
+  if(N&&typeof N.fetch==='function'){const t=N.fetch(u);if(!t)throw 0;return JSON.parse(t)}
+  const r=await fetch(u);if(!r.ok)throw 0;return r.json();
+}
+async function liveTick(){
+  if(document.hidden||!M.latest)return;
+  const h=book(TODAY),ys={},cc=[];let got=0;
+  h.forEach(x=>{if(x.mkt==='CC')cc.push(x.code);else if(x.mkt==='US')ys[x.code]=x.code;else if(x.mkt==='KS'||x.mkt==='KQ')ys[x.code+'.'+x.mkt]=x.code});
+  if(h.some(isUS))ys['KRW=X']='USDKRW';
+  const set=(code,p)=>{if(!(p>0))return;const o=M.latest.p[code];M.latest.p[code]=[p,o?o[1]:p];got++};
+  const ks=Object.keys(ys);
+  for(let i=0;i<ks.length;i+=20){try{const j=await getText('https://query1.finance.yahoo.com/v7/finance/spark?symbols='+encodeURIComponent(ks.slice(i,i+20).join(',')).replace(/%2C/g,',')+'&range=1d&interval=1d');
+    (j.spark&&j.spark.result||[]).forEach(r=>{const m=r.response&&r.response[0]&&r.response[0].meta;if(m)set(ys[r.symbol],m.regularMarketPrice)})}catch(e){}}
+  if(cc.length){try{(await getText('https://api.upbit.com/v1/ticker?markets='+cc.join(','))).forEach(t=>set(t.market,t.trade_price))}catch(e){}}
+  if(got){liveAt=new Date();render()}
+}
+function liveStart(){clearInterval(liveT);liveTick();liveT=setInterval(liveTick,60000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)liveTick()});
 async function loadMonthly(){$('#priceAt').textContent='월별 시세 불러오는 중…';M.monthly=await getJSON('data/monthly.json')||{};M.mk=null;render()}
 async function boot(){
   applyRecur();booted=true;checkApp();
@@ -834,7 +856,7 @@ async function boot(){
   const [l,d]=await Promise.all([getJSON('data/latest.json'),getJSON('data/daily.json')]);
   M.latest=l;M.daily=d;M.idx={};
   M.monthly=await getJSON('data/monthly.json');M.mk=null;M.idx={};
-  render();
+  render();liveStart();
 }
 boot();
 /* 방문자 수만 센다(GoatCounter, 쿠키·기록 내용 전송 없음). 안드로이드 앱 안에서는 path로 구분 */
