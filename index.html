@@ -478,6 +478,7 @@ function ocrParse(o,stocks){
     else{m=txt.match(/([+-]?\d+(?:\.\d+)?)\s*%/);if(m)r=numOf(m[1])/100}
     const won=[...txt.matchAll(/(^|[^+\-\d,.])([\d,]{4,}(?:\.\d+)?)\s*원/gm)].map(x=>numOf(x[2]));if(won.length)val=Math.max(...won);
     const cur=nowPrice(f.code);
+    if(val!=null&&qty&&cur&&val<qty*cur*(us?fx:1)*.4){val=null;pl=null;r=null}   // '현재가' 보기 캡처면 오른쪽 숫자는 1주 가격이라 평단 계산에 쓰지 않는다
     if(qty==null&&val&&cur){const q=val/(cur*(us?fx:1));qty=f.mkt==='CC'?+q.toFixed(6):Math.round(q)}
     if(avg==null&&qty){
       let cost=null;if(val!=null&&pl!=null){cost=val-pl;src='평가금액과 수익으'}else if(val!=null&&r!=null&&r>-1){cost=val/(1+r);src='평가금액과 수익률'}
@@ -509,7 +510,7 @@ async function ocrReview(o){
   if(!rows.length){sheet(`<h3>종목을 찾지 못했어요</h3><p class="foot">보유 종목 이름이 보이는 화면(예: 토스 '내 주식', 증권사 '잔고')을 캡처해 주세요. 직접 넣어도 돼요.</p>
     <details class="foot"><summary>읽은 글자 보기</summary><pre style="white-space:pre-wrap">${esc(o.lines.map(l=>l.t).join('\n').slice(0,2000))}</pre></details>
     <div class="acts"><button type="button" class="btn ghost" data-close>닫기</button><button type="button" class="btn" id="oagain">다른 캡처</button></div>`,()=>false);$('#oagain').onclick=ocrStart;return}
-  const f=sheet(`<h3>캡처에서 ${rows.length}종목을 찾았어요</h3><p class="foot">숫자가 맞는지 보고 고쳐 주세요. 평단을 못 읽은 종목은 지금 가격으로 채웠어요.</p>
+  const f=sheet(`<h3>캡처에서 ${rows.length}종목을 찾았어요</h3><p class="foot">숫자가 맞는지 보고 고쳐 주세요. 평단을 못 읽은 종목은 지금 가격으로 채웠어요. 토스는 '평가금' 보기로 캡처하면 평단까지 맞게 읽어요.</p>
     ${rows.map((r,i)=>`<div class="card" style="padding:12px;margin:10px 0 0"><label style="display:flex;gap:8px;align-items:center;font-weight:700"><input type="checkbox" data-i="${i}" checked style="width:auto"> ${esc(r.name)} <span class="foot" style="margin:0">${esc(r.mkt==='CC'?r.code.slice(4):r.code)}</span></label>
       <div class="two"><div><label class="f">수량 (${r.mkt==='CC'?'개':'주'})</label><input data-q="${i}" type="number" step="any" min="0" inputmode="decimal" value="${esc(r.qty??'')}"></div>
       <div><label class="f">평균 단가 (${r.mkt==='US'?'달러':'원'})</label><input data-p="${i}" type="number" step="any" min="0" inputmode="decimal" value="${esc(r.avg??'')}"></div></div>
