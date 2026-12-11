@@ -183,7 +183,9 @@ function parseSms(text,dflt){
     if(amt==null){const k=all.match(/KRW\s*([\d,]+)/);if(k)amt=Number(k[1].replace(/,/g,''))}
     if(amt==null){const u=all.match(/(USD|US\$|\$)\s*([\d,]+(?:\.\d+)?)/);if(u)amt=Math.round(Number(u[2].replace(/,/g,''))*(nowPrice('USDKRW')||1350))}
     if(!amt)continue;
-    const kind=/입금/.test(all)&&!/승인/.test(all)?'in':'out';
+    // 관리비·카드대금·세금 같은 '내야 할 돈' 안내는 아직 쓴 돈이 아니다. 실제로 빠져나갈 때 오는 출금·결제 문자로 기록한다
+    if(/청구|고지|부과|납부\s*(안내|요청|기한|하실|바랍|부탁|금액)|납기|미납|연체|입금\s*(요청|바랍|부탁|하실|해\s*주)|관리사무소/.test(all)&&!/승인|결제\s*완료|출금|이체\s*완료|납부\s*완료|자동이체\s*(완료|처리)/.test(all))continue;
+    const kind=/입금/.test(all)&&!/승인|입금\s*계좌|계좌로\s*입금/.test(all)?'in':'out';
     const cancel=/취소/.test(all);
     const dm=all.match(/(?:^|[^\d,])(\d{1,2})[\/.\-](\d{1,2})(?![\d,])/);
     let date=base;
@@ -262,7 +264,9 @@ function sample(){
 let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 const fresh=()=>({start:true,buys:[],others:[],tx:[],goals:[],recur:[],manual:{},catMap:{}});
 if(!S||!S.buys)S=fresh();
-['buys','others','tx','goals','recur'].forEach(k=>S[k]=S[k]||[]);S.manual=S.manual||{};S.catMap=S.catMap||{};
+['buys','others','tx','goals','recur'].forEach(k=>S[k]=S[k]||[]);
+// 2026-12-11: 관리비 청구 안내가 수입으로 잘못 들어간 줄을 한 번 치운다
+if(!S.fix1){S.tx=S.tx.filter(t=>!((t.src==='sms'||t.src==='noti')&&t.kind==='in'&&/관리사무소|관리비|안녕하세요/.test(t.memo||'')));S.fix1=true}S.manual=S.manual||{};S.catMap=S.catMap||{};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 
 /* ---------- 시세 ---------- */
